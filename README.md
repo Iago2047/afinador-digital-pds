@@ -1,15 +1,54 @@
-# Afinador digital — PDS 2026/2
+# Afinador digital web — PDS 2026/2
 
-Eric Naoki Sugauara Kamakawa (2669471) e Iago Leonardo Alves Martins Sitta (2669536)
+Afinador em tempo real: o navegador capta o microfone e envia o áudio por WebSocket para um servidor em Python,
+que estima a frequência fundamental, identifica a nota mais próxima e devolve o desvio em cents.
+O foco do projeto é a **análise**: erro de estimação, desempenho, latência e limitações, medidos com sinais sintéticos,
+gravações reais de violão e uma sessão ao vivo.
 
-O artigo está em `artigo/` (LaTeX para o Overleaf e o PDF compilado). As mudanças em relação à ficha de proposta
-estão em [`MUDANCAS_DE_ESCOPO.md`](MUDANCAS_DE_ESCOPO.md).
+**Autores:** Eric Naoki Sugauara Kamakawa (RA 2669471) e Iago Leonardo Alves Martins Sitta (RA 2669536)
+
+- Artigo: [`artigo/Artigo_Afinador_Digital.pdf`](artigo/Artigo_Afinador_Digital.pdf) (fonte LaTeX para o Overleaf na mesma pasta)
+- Mudanças em relação à ficha de proposta: [`MUDANCAS_DE_ESCOPO.md`](MUDANCAS_DE_ESCOPO.md)
+- Repositório: <https://github.com/Iago2047/afinador-digital-pds>
+
+## Principais resultados
+
+| Medida | Resultado |
+|---|---|
+| Erro em tons sintéticos (65 a 1047 Hz, 343 casos) | máximo de 0,97 cent (método híbrido) |
+| Gravações reais de violão (95 batidas, 4 baterias) | diferença mediana de 1,9 cent em relação à FFT de 1 s; 96% das batidas dentro de ±5 cents |
+| Acerto de nota | 95,1% dos blocos; erro de oitava de 4,6% no total e 19,8% no Mi grave (E2), concentrado no ataque |
+| Notas falsas no ruído real do quarto | 0% com clareza mínima de 0,85 (2,0% com 0,6) |
+| Repetibilidade entre batidas | desvio-padrão máximo de 1,2 cent |
+| Latência (sessão ao vivo no navegador) | ida e volta de 3,1 ms, incluindo 1,9 ms de processamento; estimada em cerca de 195 ms com bloco e janela; leitura estável em 120 a 260 ms no D3, B3 e E4 |
+| Diferença entre o afinador e a FFT de 1 s | vem da ponderação dos harmônicos; usando só a fundamental, a diferença mediana cai para 0,36 cent |
+
+A principal limitação é o erro de oitava no ataque do Mi grave: o microfone do notebook capta a fundamental de 82 Hz
+cerca de 17 dB abaixo do 2º harmônico.
+
+## Como funciona
+
+```
+navegador (Web Audio API, blocos de 64 ms)
+   └─ WebSocket ─> servidor Python
+                     remove DC -> FIR anti-aliasing + decimação 48 kHz -> 8 kHz -> filtro IIR de rede (40 Hz + notches 60/120/180 Hz)
+                     -> janela de 2048 amostras (256 ms) -> limiar de energia (-50 dBFS)
+                     -> autocorrelação normalizada (escolhe a fundamental) + FFT com Hann e zero-padding (refina pelos harmônicos)
+                     -> clareza mínima -> mediana das últimas 5 medidas -> nota MIDI e cents
+   <─ WebSocket ─ nota, Hz, cents, clareza, espectro
+```
 
 ## Instalação
 
+Python 3.10 ou mais recente.
+
 ```
+git clone https://github.com/Iago2047/afinador-digital-pds.git
+cd afinador-digital-pds
 pip install -r requirements.txt
 ```
+
+Dependências: NumPy, SciPy, pandas e Matplotlib. O servidor usa só a biblioteca padrão e NumPy/SciPy.
 
 ## Modo em tempo real
 
@@ -17,7 +56,8 @@ pip install -r requirements.txt
 python servidor.py
 ```
 
-Abre `http://localhost:8765` no navegador. Clique em **Iniciar microfone** e permita o acesso.
+Abre `http://localhost:8765` no navegador (use `--sem-navegador` para não abrir automaticamente).
+Clique em **Iniciar microfone** e permita o acesso.
 
 | Opção | Padrão | Descrição |
 |---|---|---|
@@ -25,25 +65,33 @@ Abre `http://localhost:8765` no navegador. Clique em **Iniciar microfone** e per
 | `--N` | `2048` | tamanho do bloco a 8 kHz (256 ms) |
 | `--K` | `5` | número de medidas na mediana |
 | `--limiar` | `-50` | limiar de silêncio em dBFS |
-| `--porta` | `8765` | porta HTTP/WebSocket |
-| `--sem-filtro` | — | desliga o filtro IIR de rede (também dá para desligar na interface) |
 | `--clareza` | `0.85` | clareza mínima para aceitar uma nota (0,6 gerava 2% de notas falsas no ruído real) |
+| `--sem-filtro` | — | desliga o filtro IIR de rede (também dá para desligar na interface) |
+| `--porta` | `8765` | porta HTTP/WebSocket |
+| `--host` | `127.0.0.1` | endereço do servidor |
+| `--sem-navegador` | — | não abre o navegador ao iniciar |
 
-A interface mostra o **espectro do bloco atual** (calculado no servidor) com os harmônicos da f0 marcados, o nível de cada
-harmônico, o aviso de **fundamental fraca** (1º harmônico mais de 6 dB abaixo do maior) e o aviso de **possível erro de oitava**
-(energia em ½ f0 acima de −24 dB).
+A interface mostra a nota, o desvio em cents, o histórico dos últimos segundos e o **espectro do bloco atual**
+(calculado no servidor), com os harmônicos marcados e dois avisos: **fundamental fraca** (1º harmônico mais de 6 dB
+abaixo do maior) e **possível erro de oitava** (energia em ½ f0 acima de −24 dB).
 
-O botão **Baixar registro (CSV)** salva todas as medidas da sessão (nota, f0, cents, clareza, RMS, tempo de processamento,
-ida e volta e nível dos dois primeiros harmônicos). Para gerar os gráficos da sessão:
+O botão **Baixar registro (CSV)** salva todas as medidas da sessão (nota, f0, cents, clareza, nível, tempo de
+processamento, ida e volta e nível dos dois primeiros harmônicos). Para gerar os gráficos da sessão:
 
 ```
 python analise_sessao.py                                  # usa o registro_afinador*.csv mais recente de Downloads
 python analise_sessao.py caminho/registro_afinador.csv    # ou um CSV específico
 ```
 
-Cada sessão vai para a sua própria pasta, `resultados/sessoes/sessao_AAAA-MM-DD_HH-MM-SS/`, com `registro.csv`
-(cópia do CSV), `sessao.png` (f0 e desvio ao longo do tempo, latência medida e resumo de cada nota tocada), `toques.csv` e
-`batidas.csv`/`batidas_resumo.csv` (por batida: tempo até a primeira nota e até a leitura estável, oitava no ataque, oscilação).
+Cada sessão vai para a sua própria pasta, `resultados/sessoes/sessao_AAAA-MM-DD_HH-MM-SS/`, com:
+
+- `registro.csv`: cópia do CSV;
+- `sessao.png`: f0 e desvio ao longo do tempo, latência medida e resumo de cada nota tocada;
+- `toques.csv`;
+- `batidas.csv` e `batidas_resumo.csv`: por batida, o tempo até a primeira nota e até a leitura estável, a oitava no
+  ataque e a oscilação.
+
+A sessão usada no artigo está em `resultados/sessoes/sessao_2026-12-07_11-31-14/`.
 
 ## Modo offline
 
@@ -51,120 +99,132 @@ Cada sessão vai para a sua própria pasta, `resultados/sessoes/sessao_AAAA-MM-D
 python offline.py gravacoes/violao_E2_01.wav
 ```
 
-Gera `_analise.csv` e `_analise.png` ao lado do arquivo. Outros formatos (mp3, m4a, mp4) precisam do ffmpeg instalado.
+Aplica a mesma cadeia do tempo real a um arquivo e gera `_analise.csv` e `_analise.png` ao lado dele.
+Formatos que não são WAV (mp3, m4a, mp4) precisam do ffmpeg instalado.
 
-## Testes e validação
+## Reproduzir os resultados
+
+Rode nesta ordem (as figuras e tabelas vão para `resultados/figuras` e `resultados/tabelas`, CSV com `;` e vírgula decimal):
 
 ```
-python avaliacao.py
-python avaliacao.py --testes 1,2,7
+python avaliacao.py           # testes 1 a 9 com sinais sintéticos e gravações
+python analise_pds.py         # filtros, janelas e modelo de erro (a análise 4 usa o teste 1)
+python analise_gravacoes.py   # gravações reais do violão
+python analise_hipotese.py    # origem da diferença entre o afinador e a FFT de 1 s
+python analise_sessao.py      # sessão ao vivo (CSV da interface)
+python resumo_final.py        # metas × resultados, latência e duas notas
 ```
 
-Saídas em `resultados/tabelas` (CSV com `;` e vírgula decimal) e `resultados/figuras`.
+### Testes (`avaliacao.py`)
+
+`python avaliacao.py --testes 1,2,7` roda só alguns.
 
 | Teste | Conteúdo |
 |---|---|
 | 1 | tons sintéticos de 65 a 1047 Hz com desvios de ±50 cents |
 | 2 | ruído branco com SNR de 30 a −10 dB |
-| 3 | gravações reais da pasta `gravacoes` |
-| 4 | harmônicos fortes, fundamental fraca/ausente e corda dedilhada |
-| 5 | silêncio, ruído de ambiente e zumbido de 60 Hz |
-| 6 | duas notas simultâneas |
-| 7 | autocorrelação × FFT × híbrido para N e fs diferentes |
-| 8 | latência do processamento, do WebSocket e até a leitura estável |
+| 3 | gravações reais da pasta `gravacoes` (acerto de nota por bloco) |
+| 4 | harmônicos fortes, fundamental fraca ou ausente e corda dedilhada (Karplus-Strong) |
+| 5 | silêncio, ruído branco e rosa e zumbido de 60 Hz, com e sem filtro |
+| 6 | duas notas simultâneas em cinco intervalos (só sinais sintéticos) |
+| 7 | autocorrelação × FFT × híbrido para tamanhos de bloco e taxas diferentes |
+| 8 | latência do processamento, da ida e volta em loopback e até a leitura estável |
 | 9 | repetibilidade (20 repetições) |
 
-## Análises de PDS
+### Análises de PDS (`analise_pds.py`)
 
-```
-python analise_pds.py
-python analise_pds.py --analises 2,4
-```
+`python analise_pds.py --analises 2,4` roda só algumas.
 
 | Análise | Conteúdo | Figuras / tabelas |
 |---|---|---|
-| 1 | filtro de decimação FIR × IIR elíptico: magnitude, fase, atraso de grupo, resposta ao impulso, custo; aliasing sem filtro | `a1_filtro_decimacao.png`, `a1_aliasing.png`, `a1_*.csv` |
-| 2 | filtro IIR de rede (passa-altas 40 Hz + notch 60/120/180 Hz): plano z, H(z) por seção, resposta em frequência, constantes de tempo, impacto nas notas | `a2_filtro_rede_iir.png`, `a2_*.csv` |
+| 1 | filtro de decimação FIR × IIR elíptico: magnitude, fase, atraso de grupo, resposta ao impulso e custo; aliasing sem filtro | `a1_filtro_decimacao.png`, `a1_aliasing.png`, `a1_*.csv` |
+| 2 | filtro IIR de rede (passa-altas 40 Hz + notches 60/120/180 Hz): plano z, H(z) por seção, resposta em frequência, constantes de tempo, impacto nas notas | `a2_filtro_rede_iir.png`, `a2_*.csv` |
 | 3 | janelas (retangular, Hann, Hamming, Blackman) e zero-padding: DTFT, vazamento e erro da FFT | `a3_janelas.png`, `a3_erro_janela_zp.png`, `a3_*.csv` |
 | 4 | modelo teórico do erro da autocorrelação × erro medido no teste 1 | `a4_modelo_erro_autocorrelacao.png`, `a4_modelo_erro.csv` |
 
-A análise 4 usa a tabela bruta do teste 1, então rode `avaliacao.py` antes.
+### Gravações reais (`analise_gravacoes.py`)
 
-## Gravações reais
-
-```
-python analise_gravacoes.py
-python analise_gravacoes.py --clareza 0.6 --sem-filtro
-```
-
-Lê `gravacoes/violao_NOTA_BB.wav` (BB = bateria), separa as batidas e compara o afinador com duas referências:
-a FFT de 1 s a 48 kHz (janela de Hann, zero-padding 8× e interpolação parabólica) e, quando existir,
-a frequência lida no app do celular (`gravacoes/referencia.csv`, colunas `arquivo;hz_app`).
-A parte estável de cada batida vai de 0,8 a 2,0 s após o ataque.
+As cordas soltas foram gravadas com o microfone embutido de um notebook (Intel Smart Sound), no Audacity 4.0, a 48 kHz,
+mono, exportadas em WAV PCM de 16 bits, a cerca de 50 cm do violão, com os aprimoramentos de áudio do Windows desativados.
+Cada arquivo `gravacoes/violao_NOTA_BB.wav` (BB = bateria) tem cinco batidas.
 
 | Bateria | Conteúdo |
 |---|---|
 | 01 | violão afinado (afinador do Google) |
-| 02 | violão desafinado por acaso (primeira rodada) |
+| 02 | violão desafinado por acaso |
 | 03 | desafinado de propósito (±20 cents, Hz anotado no app) |
-| 04 | Lá a ~−60 cents (passa de meio semitom) |
+| 04 | Lá a cerca de −60 cents (passa de meio semitom) |
+
+O script separa as batidas e compara o afinador com a FFT de 1 s a 48 kHz (janela de Hann, zero-padding 8× e
+interpolação parabólica) na parte estável de cada batida (0,8 a 2,0 s após o ataque) e, quando existir, com a
+frequência lida no app do celular (`gravacoes/referencia.csv`, colunas `arquivo;hz_app`).
+`python analise_gravacoes.py --clareza 0.6 --sem-filtro` repete a análise com outros parâmetros.
 
 | Figura / tabela | Conteúdo |
 |---|---|
 | `g1_medido_vs_referencia.png`, `g0_batidas.csv`, `g0_resumo_gravacoes.csv` | desvio medido × FFT de 1 s × app, por batida |
 | `g2_harmonicos.png`, `g2_*.csv` | espectro do E2 (fundamental 17 dB abaixo do 2º harmônico no ataque), peso e desvio dos harmônicos |
-| `g3_acerto_ataque.png`, `g3_acerto_ataque.csv` | acerto de nota em função do tempo após o ataque |
+| `g3_acerto_ataque.png`, `g3_*.csv` | acerto de nota em função do tempo após o ataque; tipos de erro por corda |
 | `g4_ruido_quarto.png`, `g4_ruido_quarto.csv` | ruído real do quarto: nível × limiar e clareza × notas falsas |
 | `g5_repetibilidade.png`, `g5_repetibilidade.csv` | desvio-padrão entre as 5 batidas |
 | `g6_meio_semitom.png` | corda a −60 cents exibida como a nota vizinha |
-| `g7_decaimento.png`, `g7_decaimento.csv`, `g3_tipos_de_erro.csv` | a nota começa mais aguda e baixa enquanto o som decai; tipos de erro por corda |
+| `g7_decaimento.png`, `g7_decaimento.csv` | a nota começa mais aguda e desce enquanto o som decai |
 
-## Resumo final
+### Teste da hipótese (`analise_hipotese.py`)
 
-```
-python resumo_final.py
-```
-
-Rode depois de `avaliacao.py`, `analise_gravacoes.py` e, se houver, `analise_sessao.py` (usa a sessão mais recente).
+Por que o afinador difere da FFT de 1 s em −2,6 a +4,2 cents conforme a corda? Usa as mesmas gravações, em cerca de 1 minuto.
 
 | Figura / tabela | Conteúdo |
 |---|---|
-| `metas_x_resultados.png`, `metas_x_resultados.csv` | cada meta da ficha com o resultado medido e a situação (atendida, parcial, não atendida) |
-| `latencia.png` | orçamento de latência (bloco, janela, rede, processamento) e medidas reais |
+| `h_hipotese.png` | previsão pela ponderação dos harmônicos × diferença observada; diferença com só a fundamental e sem filtro; fundamental × harmônicos em janelas de 0,25 s (G3 e D3) |
+| `h1_*.csv` | diferença por batida e por variante do afinador |
+| `h4_*.csv` | desvio de cada harmônico e ajuste dos modelos (rigidez × deslocamento da fundamental) |
+| `h5_*.csv` | estabilidade da fundamental e dos harmônicos por bateria, por trecho da nota e em janelas curtas |
+
+### Resumo final (`resumo_final.py`)
+
+Use depois dos scripts acima; usa a sessão ao vivo mais recente de `resultados/sessoes`.
+
+| Figura / tabela | Conteúdo |
+|---|---|
+| `metas_x_resultados.png`, `metas_x_resultados.csv` | cada meta da ficha com o resultado medido e a situação |
+| `latencia.png` | orçamento de latência, ida e volta e processamento na sessão ao vivo e tempo até a leitura por corda |
 | `duas_notas.png` | o que cada método mostra com duas notas simultâneas (teste 6) |
 
-Nome das gravações do teste 3: `fonte_NOTA_numero.wav`, por exemplo `violao_E2_01.wav`, `voz_A3_02.m4a`, `flauta_C5_01.wav`.
+## Estrutura do repositório
 
-## Arquivos
+```
+pds.py, servidor.py         núcleo de PDS e servidor HTTP/WebSocket
+web/index.html              interface (captura, medidor, espectro, histórico, registro CSV)
+offline.py, sinais.py       análise de arquivos e geração de sinais de teste
+avaliacao.py, analise_*.py  testes e análises
+resumo_final.py             metas × resultados, latência e duas notas
+cliente_teste.py            cliente WebSocket usado no teste de latência
+gravacoes/                  19 gravações de violão (WAV) e referencia.csv
+resultados/                 figuras, tabelas e sessões ao vivo
+artigo/                     artigo em LaTeX (main.tex, referencias.bib, figuras/) e PDF
+MUDANCAS_DE_ESCOPO.md       o que mudou em relação à proposta e por quê
+```
 
 | Arquivo | Função |
 |---|---|
 | `pds.py` | cadeia de PDS: DC, reamostragem, filtro IIR de rede, RMS, autocorrelação normalizada, FFT, híbrido, nota e cents |
-| `servidor.py` | servidor HTTP + WebSocket (só biblioteca padrão + numpy) |
-| `web/index.html` | interface: captura com Web Audio API, medidor e histórico |
+| `servidor.py` | servidor HTTP + WebSocket (só biblioteca padrão + NumPy/SciPy) |
+| `web/index.html` | interface: captura com Web Audio API, medidor, espectro e histórico |
 | `offline.py` | análise de arquivos de áudio |
 | `sinais.py` | geração de sinais de teste |
-| `avaliacao.py` | bateria de testes |
+| `avaliacao.py` | bateria de testes 1 a 9 |
 | `analise_pds.py` | análises dos filtros, janelas e modelo de erro |
 | `analise_gravacoes.py` | análise das gravações reais do violão |
-| `analise_sessao.py` | gráficos de uma sessão ao vivo a partir do CSV da interface |
-| `analise_hipotese.py` | teste da hipótese da seção V-E: por que o afinador difere da FFT de 1 s (ponderação dos harmônicos, ablação, estabilidade da fundamental) |
+| `analise_hipotese.py` | origem da diferença entre o afinador e a FFT de 1 s |
+| `analise_sessao.py` | gráficos e tempos por batida de uma sessão ao vivo |
 | `resumo_final.py` | metas da ficha × resultados, latência e duas notas |
 | `cliente_teste.py` | cliente WebSocket usado no teste de latência |
-| `MUDANCAS_DE_ESCOPO.md` | o que mudou em relação à proposta e por quê |
-| `artigo/` | artigo (LaTeX/Overleaf) e PDF |
 
-## Publicar no GitHub
+## Limitações conhecidas
 
-Crie um repositório vazio no GitHub (sem README) e, dentro desta pasta:
-
-```
-git init
-git add .
-git commit -m "Afinador digital: código, gravações, resultados e artigo"
-git branch -M main
-git remote add origin https://github.com/USUARIO/NOME-DO-REPOSITORIO.git
-git push -u origin main
-```
-
-O `.gitignore` já deixa de fora `__pycache__`, as saídas de `offline.py` e os arquivos auxiliares do LaTeX. As gravações (cerca de 31 MB) cabem no limite do GitHub. Depois, troque `[link do repositório]` (em vermelho, na seção III do artigo) pelo endereço do repositório.
+- Erro de oitava no ataque das cordas graves com microfone de notebook (E2).
+- Com duas notas simultâneas, o afinador escolhe uma delas ou erra sem avisar (testado só com sinais sintéticos).
+- Uma corda desafinada mais de meio semitom aparece como a nota vizinha.
+- O servidor atende só em `localhost`, porque os navegadores exigem HTTPS para liberar o microfone em outros endereços.
+- Validação feita com um único violão, um microfone e um ambiente.
