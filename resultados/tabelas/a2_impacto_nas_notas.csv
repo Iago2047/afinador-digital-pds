@@ -1,0 +1,3 @@
+filtro_iir;rmse_cents;erro_max_cents;falhas_%
+sem;0,0188;0,0738;0,0000
+com;0,0205;0,0588;0,0000

@@ -1,0 +1,4 @@
+decimacao;rmse_cents;erro_max_cents;falhas_%
+sem filtro;0,0475;0,1680;6,1224
+FIR;0,0004;0,0017;0,0000
+IIR;0,0004;0,0013;0,0000

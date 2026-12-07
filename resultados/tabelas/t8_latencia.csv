@@ -1,0 +1,6 @@
+etapa;metodo;media_ms;p95_ms;max_ms
+processamento no servidor (reamostragem + PDS);Autocorrelação;0,8471;0,9005;1,6476
+processamento no servidor (reamostragem + PDS);FFT;0,9458;0,9872;1,0679
+processamento no servidor (reamostragem + PDS);Híbrido;1,4139;1,4726;1,5262
+ida e volta pelo WebSocket (loopback);Híbrido;3,2066;3,9936;8,7231
+do início da nota até leitura estável (±5 cents);Híbrido;101,6471;217,6000;320,0000

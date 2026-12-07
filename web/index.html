@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Afinador digital — PDS</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --fundo: #07090d;
+    --cartao: rgba(255, 255, 255, 0.035);
+    --borda: rgba(255, 255, 255, 0.08);
+    --texto: #eef2f7;
+    --suave: #8b95a3;
+    --apagado: #4b5563;
+    --ok: #34d399;
+    --baixo: #60a5fa;
+    --alto: #fb923c;
+    --destaque: var(--suave);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--texto);
+    background:
+      radial-gradient(900px 500px at 25% -10%, rgba(52, 211, 153, 0.10), transparent 60%),
+      radial-gradient(800px 500px at 90% 10%, rgba(96, 165, 250, 0.08), transparent 60%),
+      var(--fundo);
+    -webkit-font-smoothing: antialiased;
+  }
+  .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+  header {
+    max-width: 1180px; margin: 0 auto; padding: 22px 24px 8px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .marca { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #34d399, #60a5fa); color: #04110b; font-weight: 800; font-size: 18px;
+    box-shadow: 0 8px 30px rgba(52, 211, 153, 0.25);
+  }
+  .marca h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+  .marca p { margin: 2px 0 0; font-size: 12.5px; color: var(--suave); }
+  .pilula {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border-radius: 999px;
+    background: var(--cartao); border: 1px solid var(--borda); font-size: 12.5px; color: var(--suave);
+  }
+  .ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--apagado); transition: background .3s, box-shadow .3s; }
+  .ponto.on { background: var(--ok); box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.18); }
+  main {
+    max-width: 1180px; margin: 0 auto; padding: 14px 24px 32px;
+    display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 18px;
+  }
+  .cartao {
+    background: var(--cartao); border: 1px solid var(--borda); border-radius: 20px; padding: 22px;
+    backdrop-filter: blur(12px);
+  }
+  .rotulo { font-size: 11.5px; text-transform: uppercase; letter-spacing: .12em; color: var(--suave); font-weight: 600; margin: 0 0 12px; }
+  .heroi { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-top: 26px; }
+  .heroi::before {
+    content: ""; position: absolute; inset: auto 0 -40% 0; height: 70%;
+    background: radial-gradient(closest-side, var(--brilho, transparent), transparent);
+    transition: background .4s; pointer-events: none;
+  }
+  .vizinhas { display: flex; align-items: baseline; gap: 34px; z-index: 1; }
+  .vizinha { font-size: 22px; font-weight: 600; color: var(--apagado); width: 70px; text-align: center; transition: color .3s; }
+  .nota { font-size: 112px; font-weight: 750; letter-spacing: -0.04em; line-height: 1; color: var(--destaque); transition: color .3s, transform .2s; }
+  .nota sub { font-size: 38px; font-weight: 600; letter-spacing: 0; vertical-align: baseline; margin-left: 2px; color: var(--suave); }
+  .nota.pulso { transform: scale(1.04); }
+  #medidor { width: 100%; max-width: 660px; height: 300px; margin-top: 6px; z-index: 1; }
+  .leitura { display: flex; align-items: center; gap: 18px; margin-top: -6px; z-index: 1; flex-wrap: wrap; justify-content: center; }
+  .cents { font-size: 34px; font-weight: 700; color: var(--destaque); transition: color .3s; min-width: 150px; text-align: center; }
+  .cents small { font-size: 18px; color: var(--suave); font-weight: 600; margin-left: 2px; }
+  .estado {
+    padding: 7px 16px; border-radius: 999px; font-size: 13px; font-weight: 650; letter-spacing: .02em;
+    background: rgba(255,255,255,0.06); color: var(--suave); border: 1px solid var(--borda); transition: all .3s;
+  }
+  .freq { margin-top: 12px; color: var(--suave); font-size: 14px; z-index: 1; }
+  .freq b { color: var(--texto); font-weight: 600; }
+  .lateral { display: flex; flex-direction: column; gap: 18px; }
+  .iniciar {
+    width: 100%; border: 0; border-radius: 14px; padding: 15px 18px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    font: inherit; font-size: 15px; font-weight: 700; color: #04110b;
+    background: linear-gradient(135deg, #34d399, #10b981); box-shadow: 0 10px 30px rgba(16, 185, 129, 0.28);
+    transition: transform .15s, box-shadow .2s, background .3s;
+  }
+  .iniciar:hover { transform: translateY(-1px); }
+  .iniciar.parar { background: linear-gradient(135deg, #fb7185, #f43f5e); color: #23040a; box-shadow: 0 10px 30px rgba(244, 63, 94, 0.25); }
+  .iniciar svg { width: 18px; height: 18px; }
+  .segmentos { display: grid; grid-template-columns: repeat(3, 1fr); background: rgba(0,0,0,0.3); border: 1px solid var(--borda); border-radius: 12px; padding: 4px; gap: 4px; }
+  .segmentos button {
+    border: 0; background: transparent; color: var(--suave); font: inherit; font-size: 13px; font-weight: 600;
+    padding: 9px 6px; border-radius: 9px; cursor: pointer; transition: all .2s;
+  }
+  .segmentos button.ativo { background: rgba(255,255,255,0.09); color: var(--texto); box-shadow: inset 0 0 0 1px var(--borda); }
+  .bloco { margin-top: 18px; }
+  .linha-rot { display: flex; justify-content: space-between; font-size: 13px; color: var(--suave); margin-bottom: 8px; }
+  .linha-rot b { color: var(--texto); font-weight: 600; }
+  .nivel { position: relative; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.06); overflow: hidden; }
+  .nivel i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 999px; background: linear-gradient(90deg, #34d399, #a3e635, #fb923c); transition: width .08s linear; }
+  .marcador { position: absolute; top: -3px; width: 2px; height: 16px; background: #fff; border-radius: 2px; box-shadow: 0 0 8px rgba(255,255,255,.6); }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; background: transparent; margin-top: 10px; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: rgba(255,255,255,0.12); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; margin-top: -6px; box-shadow: 0 2px 8px rgba(0,0,0,.4); cursor: pointer; }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 999px; background: rgba(255,255,255,0.12); }
+  input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; cursor: pointer; }
+  .metricas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .metrica { background: rgba(0,0,0,0.25); border: 1px solid var(--borda); border-radius: 14px; padding: 12px 14px; }
+  .metrica span { display: block; font-size: 11.5px; color: var(--suave); margin-bottom: 6px; }
+  .metrica b { font-size: 19px; font-weight: 650; }
+  .metrica b small { font-size: 12px; color: var(--suave); font-weight: 500; margin-left: 2px; }
+  .barra { height: 4px; border-radius: 999px; background: rgba(255,255,255,0.08); margin-top: 8px; overflow: hidden; }
+  .barra i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 999px; transition: width .15s; }
+  .secundario {
+    width: 100%; border: 1px solid var(--borda); background: rgba(255,255,255,0.04); color: var(--texto);
+    border-radius: 12px; padding: 11px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background .2s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .secundario:hover { background: rgba(255,255,255,0.08); }
+  .secundario svg { width: 16px; height: 16px; }
+  .chave { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; cursor: pointer; }
+  .chave div span { display: block; font-size: 13.5px; font-weight: 600; }
+  .chave div small { color: var(--suave); font-size: 12px; }
+  .chave input { display: none; }
+  .trilho { position: relative; flex: none; width: 42px; height: 24px; border-radius: 999px; background: rgba(255,255,255,0.12); transition: background .2s; }
+  .trilho::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .chave input:checked + .trilho { background: var(--ok); }
+  .chave input:checked + .trilho::after { transform: translateX(18px); }
+  #aviso { color: #fda4af; font-size: 13px; min-height: 0; }
+  .largo { grid-column: 1 / -1; }
+  .topo-hist { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .legenda { display: flex; gap: 14px; font-size: 12px; color: var(--suave); }
+  .legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  #historico { width: 100%; height: 190px; display: block; }
+  #espectro { width: 100%; height: 230px; display: block; }
+  #harmInfo { font-size: 12px; color: var(--suave); text-align: right; line-height: 1.6; }
+  #harmInfo span, #harmInfo b { white-space: nowrap; }
+  #harmInfo b { font-weight: 650; color: var(--texto); }
+  .topo-hist { flex-wrap: wrap; gap: 6px 16px; }
+  #harmInfo .fraca { color: #fb7185; }
+  footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 28px; color: var(--apagado); font-size: 12px; }
+  @media (max-width: 880px) {
+    main { grid-template-columns: 1fr; }
+    .nota { font-size: 88px; }
+    .vizinhas { gap: 16px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">
+    <div class="logo">♪</div>
+    <div>
+      <h1>Afinador digital</h1>
+      <p>Processamento Digital de Sinais · UTFPR 2026/2</p>
+    </div>
+  </div>
+  <div class="pilula"><span class="ponto" id="ponto"></span><span id="conexao">desconectado</span></div>
+</header>
+
+<main>
+  <section class="cartao heroi" id="heroi">
+    <div class="vizinhas">
+      <div class="vizinha" id="anterior"></div>
+      <div class="nota" id="nota">—</div>
+      <div class="vizinha" id="proxima"></div>
+    </div>
+    <canvas id="medidor"></canvas>
+    <div class="leitura">
+      <div class="cents num" id="cents">—</div>
+      <div class="estado" id="classe">aguardando</div>
+    </div>
+    <div class="freq num" id="freq">Toque uma nota para começar</div>
+  </section>
+
+  <aside class="lateral">
+    <section class="cartao">
+      <button class="iniciar" id="iniciar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
+        <span id="txtIniciar">Iniciar microfone</span>
+      </button>
+      <div class="bloco">
+        <p class="rotulo">Método de estimação</p>
+        <div class="segmentos" id="metodos">
+          <button data-m="hibrido" class="ativo">Híbrido</button>
+          <button data-m="autocorrelacao">Autocorr.</button>
+          <button data-m="fft">FFT</button>
+        </div>
+      </div>
+      <div class="bloco">
+        <div class="linha-rot"><span>Nível de entrada</span><b class="num" id="rms">— dBFS</b></div>
+        <div class="nivel"><i id="barraNivel"></i><div class="marcador" id="marcador"></div></div>
+        <div class="linha-rot" style="margin-top:14px"><span>Limiar de silêncio</span><b class="num" id="vlimiar">-50 dBFS</b></div>
+        <input id="limiar" type="range" min="-80" max="-20" value="-50">
+      </div>
+      <label class="chave">
+        <div><span>Filtro IIR de rede</span><small>passa-altas 40 Hz + notch 60/120/180 Hz</small></div>
+        <input type="checkbox" id="filtro" checked><span class="trilho"></span>
+      </label>
+      <div id="aviso"></div>
+    </section>
+
+    <section class="cartao">
+      <p class="rotulo">Desempenho</p>
+      <div class="metricas">
+        <div class="metrica"><span>Clareza</span><b class="num" id="clareza">—</b><div class="barra"><i id="barraClareza"></i></div></div>
+        <div class="metrica"><span>Amostragem</span><b class="num" id="fs">—</b></div>
+        <div class="metrica"><span>Processamento</span><b class="num" id="tproc">—</b></div>
+        <div class="metrica"><span>WebSocket (ida e volta)</span><b class="num" id="rtt">—</b></div>
+        <div class="metrica" style="grid-column:1/-1"><span>Latência estimada total (bloco + janela + rede)</span><b class="num" id="lat">—</b></div>
+      </div>
+      <button class="secundario" id="baixar" style="margin-top:14px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+        Baixar registro (CSV)
+      </button>
+    </section>
+  </aside>
+
+  <section class="cartao largo">
+    <div class="topo-hist">
+      <p class="rotulo" style="margin:0">Espectro do bloco atual (calculado no servidor)</p>
+      <div class="num" id="harmInfo">aguardando sinal</div>
+    </div>
+    <canvas id="espectro"></canvas>
+  </section>
+
+  <section class="cartao largo">
+    <div class="topo-hist">
+      <p class="rotulo" style="margin:0">Desvio nos últimos 10 s</p>
+      <div class="legenda">
+        <span><i style="background:rgba(52,211,153,.35)"></i>afinado (±5 cents)</span>
+        <span><i style="background:#60a5fa"></i>baixo</span>
+        <span><i style="background:#fb923c"></i>alto</span>
+      </div>
+    </div>
+    <canvas id="historico"></canvas>
+  </section>
+</main>
+<footer>Eric Naoki Sugauara Kamakawa · Iago Leonardo Alves Martins Sitta</footer>
+
+<script>
+// Interface do afinador. O navegador só capta o áudio e desenha: todo o processamento de sinais
+// acontece no servidor Python (servidor.py + pds.py), que responde pelo WebSocket a cada bloco.
+const HOP_S = 0.064;                 // duração de cada bloco enviado ao servidor (64 ms)
+const JANELA_S = 2048 / 8000;       // janela de análise do servidor (N = 2048 a 8 kHz = 256 ms)
+const NOMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const CORES = { afinado: "#34d399", baixo: "#60a5fa", alto: "#fb923c" };
+let ctx, ws, no, fonte, fluxo, rodando = false;
+let metodo = "hibrido";
+const registro = [];
+const hist = [];
+let ultimo = { estado: "silencio" };
+let agulha = 0, alvo = 0, visivel = 0, notaAtual = "";
+let espec = null, especVis = null, f0Bloco = 0, corBloco = "#34d399", meioForte = false;
+const $ = id => document.getElementById(id);
+
+// AudioWorklet: roda na thread de áudio, acumula as amostras do microfone em blocos de HOP_S segundos
+// e entrega cada bloco à página, que o envia ao servidor.
+const codigoWorklet = `
+class Captura extends AudioWorkletProcessor {
+  constructor(opcoes) { super(); this.hop = opcoes.processorOptions.hop; this.buf = new Float32Array(this.hop); this.n = 0; }
+  process(entradas) {
+    const canal = entradas[0][0];
+    if (!canal) return true;
+    for (let i = 0; i < canal.length; i++) {
+      this.buf[this.n++] = canal[i];
+      if (this.n === this.hop) { this.port.postMessage(this.buf.slice(0)); this.n = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor("captura", Captura);`;
+
+// Ajusta a resolução do canvas à densidade de pixels da tela e devolve [contexto, largura, altura].
+function ajustarCanvas(c) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) {
+    c.width = Math.round(r.width * d);
+    c.height = Math.round(r.height * d);
+  }
+  const g = c.getContext("2d");
+  g.setTransform(d, 0, 0, d, 0, 0);
+  return [g, r.width, r.height];
+}
+
+// Abre o WebSocket com o servidor; cada resposta (JSON) vai para receber().
+function conectar() {
+  return new Promise((ok, erro) => {
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => { $("conexao").textContent = "conectado ao servidor Python"; $("ponto").classList.add("on"); ok(); };
+    ws.onerror = () => erro(new Error("Não foi possível conectar ao servidor. Ele está rodando?"));
+    ws.onclose = () => { $("conexao").textContent = "desconectado"; $("ponto").classList.remove("on"); };
+    ws.onmessage = e => receber(JSON.parse(e.data));
+  });
+}
+
+// Envia ao servidor a taxa de amostragem do navegador e as opções escolhidas na interface.
+function enviarConfig() {
+  if (ws && ws.readyState === 1)
+    ws.send(JSON.stringify({ fs: ctx ? ctx.sampleRate : 48000, metodo, limiar: Number($("limiar").value), filtro: $("filtro").checked }));
+}
+
+// Liga o microfone com o processamento automático do navegador desligado (eco, ruído e ganho),
+// para que o sinal analisado seja o do instrumento, sem alterações.
+async function iniciar() {
+  try {
+    await conectar();
+    fluxo = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    ctx = new AudioContext();
+    const url = URL.createObjectURL(new Blob([codigoWorklet], { type: "application/javascript" }));
+    await ctx.audioWorklet.addModule(url);
+    const hop = Math.round(ctx.sampleRate * HOP_S);
+    no = new AudioWorkletNode(ctx, "captura", { processorOptions: { hop } });
+    fonte = ctx.createMediaStreamSource(fluxo);
+    fonte.connect(no);
+    no.port.onmessage = e => {
+      if (!ws || ws.readyState !== 1) return;
+      const amostras = e.data;
+      const pacote = new ArrayBuffer(8 + amostras.length * 4);
+      // formato da mensagem: 8 bytes com o carimbo de tempo (para medir a ida e volta) + amostras float32
+      new DataView(pacote).setFloat64(0, performance.now(), true);
+      new Float32Array(pacote, 8).set(amostras);
+      ws.send(pacote);
+    };
+    $("fs").innerHTML = (ctx.sampleRate / 1000).toFixed(1) + "<small>kHz</small>";
+    enviarConfig();
+    rodando = true;
+    $("txtIniciar").textContent = "Parar";
+    $("iniciar").classList.add("parar");
+    $("aviso").textContent = "";
+  } catch (err) {
+    $("aviso").textContent = err.message;
+    parar();
+  }
+}
+
+// Desliga o microfone, fecha a conexão e limpa a tela.
+function parar() {
+  rodando = false;
+  if (fluxo) fluxo.getTracks().forEach(t => t.stop());
+  if (ctx) ctx.close();
+  if (ws) ws.close();
+  ctx = null;
+  ultimo = { estado: "silencio" };
+  $("txtIniciar").textContent = "Iniciar microfone";
+  $("iniciar").classList.remove("parar");
+  limparLeitura("aguardando");
+}
+
+function limparLeitura(texto) {
+  $("classe").textContent = texto;
+  $("classe").style.cssText = "";
+  $("cents").textContent = "—";
+  document.documentElement.style.setProperty("--destaque", "var(--suave)");
+  $("heroi").style.setProperty("--brilho", "transparent");
+}
+
+function nomeMidi(m) { return NOMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
+
+function mostrarNota(midi) {
+  const n = nomeMidi(midi);
+  if (n !== notaAtual) {
+    notaAtual = n;
+    const letra = n.replace(/-?\d+$/, ""), oit = n.slice(letra.length);
+    $("nota").innerHTML = `${letra}<sub>${oit}</sub>`;
+    $("anterior").textContent = nomeMidi(midi - 1);
+    $("proxima").textContent = nomeMidi(midi + 1);
+    $("nota").classList.add("pulso");
+    setTimeout(() => $("nota").classList.remove("pulso"), 160);
+  }
+}
+
+// Recebe o resultado de um bloco: atualiza medidor, nota, métricas, espectro, histórico e registro CSV.
+function receber(r) {
+  if (r.estado === "carregando") return;
+  const agora = performance.now();
+  if (r.espectro) atualizarEspectro(r);
+  const rtt = agora - r.t_cliente;
+  ultimo = r;
+  const lim = Number($("limiar").value);
+  $("rms").textContent = r.rms_db.toFixed(1) + " dBFS";
+  $("barraNivel").style.width = Math.max(0, Math.min(100, (r.rms_db + 80) / 80 * 100)) + "%";
+  $("clareza").textContent = r.clareza ? r.clareza.toFixed(3) : "—";
+  $("barraClareza").style.width = (r.clareza ? r.clareza * 100 : 0) + "%";
+  $("tproc").innerHTML = r.t_proc_ms.toFixed(2) + "<small>ms</small>";
+  $("rtt").innerHTML = rtt.toFixed(1) + "<small>ms</small>";
+  $("lat").innerHTML = (rtt + 1000 * (HOP_S + JANELA_S / 2)).toFixed(0) + "<small>ms</small>";
+  if (r.estado === "nota") {
+    mostrarNota(r.midi);
+    alvo = Math.max(-50, Math.min(50, r.cents));
+    const cor = CORES[r.classe];
+    $("cents").innerHTML = (r.cents >= 0 ? "+" : "−") + Math.abs(r.cents).toFixed(1) + "<small>¢</small>";
+    $("freq").innerHTML = `<b>${r.f0_estavel.toFixed(2)} Hz</b> · referência ${r.f_ref.toFixed(2)} Hz`;
+    $("classe").textContent = r.classe === "afinado" ? "Afinado" : r.classe === "baixo" ? "Abaixo ♭" : "Acima ♯";
+    $("classe").style.cssText = `background:${cor}22;color:${cor};border-color:${cor}55`;
+    document.documentElement.style.setProperty("--destaque", cor);
+    $("heroi").style.setProperty("--brilho", cor + "26");
+  } else {
+    limparLeitura(r.estado === "silencio" ? "Silêncio" : "Sem nota definida");
+  }
+  hist.push({ t: agora, c: r.estado === "nota" ? r.cents : null });
+  while (hist.length && agora - hist[0].t > 10000) hist.shift();
+  registro.push([new Date().toISOString(), r.metodo, r.filtro ? "com" : "sem", r.estado, r.nota || "", r.f0 || 0, r.f0_estavel || 0, r.cents || 0, r.classe || "", r.clareza || 0, r.rms_db, r.t_proc_ms, rtt, hdb(r, 0), hdb(r, 1)]);
+}
+
+// Desenha o medidor de cents (−50 a +50), com a faixa de ±5 cents e o ponteiro suavizado.
+function desenharMedidor() {
+  const [g, w, h] = ajustarCanvas($("medidor"));
+  g.clearRect(0, 0, w, h);
+  const ativo = ultimo.estado === "nota";
+  visivel += ((ativo ? 1 : 0) - visivel) * 0.15;
+  agulha += (alvo - agulha) * 0.18;
+  const cx = w / 2, cy = h - 18, raio = Math.min(w / 2 - 24, h - 40);
+  const ini = Math.PI * 1.08, fim = Math.PI * 1.92;
+  const ang = v => ini + (v + 50) / 100 * (fim - ini);
+  g.lineCap = "round";
+  g.lineWidth = 14;
+  g.strokeStyle = "rgba(255,255,255,0.06)";
+  g.beginPath(); g.arc(cx, cy, raio, ini, fim); g.stroke();
+  const grad = g.createLinearGradient(cx - raio, 0, cx + raio, 0);
+  grad.addColorStop(0, "rgba(96,165,250,0.55)");
+  grad.addColorStop(0.45, "rgba(52,211,153,0.9)");
+  grad.addColorStop(0.55, "rgba(52,211,153,0.9)");
+  grad.addColorStop(1, "rgba(251,146,60,0.55)");
+  g.globalAlpha = 0.35 + 0.65 * visivel;
+  g.strokeStyle = grad;
+  g.beginPath(); g.arc(cx, cy, raio, ini, fim); g.stroke();
+  g.globalAlpha = 1;
+  g.lineWidth = 14;
+  g.strokeStyle = "rgba(52,211,153,1)";
+  g.shadowColor = "rgba(52,211,153,0.8)";
+  g.shadowBlur = Math.abs(agulha) <= 5 && ativo ? 18 : 0;
+  g.beginPath(); g.arc(cx, cy, raio, ang(-5), ang(5)); g.stroke();
+  g.shadowBlur = 0;
+  for (let v = -50; v <= 50; v += 5) {
+    const a = ang(v), maior = v % 25 === 0;
+    const r1 = raio - 18, r2 = raio - (maior ? 32 : 25);
+    g.strokeStyle = maior ? "rgba(238,242,247,0.6)" : "rgba(238,242,247,0.22)";
+    g.lineWidth = maior ? 2 : 1.2;
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke();
+    if (maior) {
+      g.fillStyle = "rgba(139,149,163,0.9)";
+      g.font = "600 12px Inter, system-ui, sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(v === 0 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v), cx + Math.cos(a) * (raio - 48), cy + Math.sin(a) * (raio - 48));
+    }
+  }
+  g.font = "600 11px Inter, system-ui, sans-serif";
+  g.fillStyle = "rgba(96,165,250,0.8)"; g.textAlign = "left";
+  g.fillText("♭ baixo", cx - raio - 6, cy + 2);
+  g.fillStyle = "rgba(251,146,60,0.8)"; g.textAlign = "right";
+  g.fillText("alto ♯", cx + raio + 6, cy + 2);
+  const a = ang(agulha);
+  const cor = Math.abs(agulha) <= 5 ? CORES.afinado : agulha < 0 ? CORES.baixo : CORES.alto;
+  g.globalAlpha = visivel;
+  g.strokeStyle = cor; g.lineWidth = 3.5;
+  g.shadowColor = cor; g.shadowBlur = 14;
+  g.beginPath(); g.moveTo(cx + Math.cos(a) * 18, cy + Math.sin(a) * 18); g.lineTo(cx + Math.cos(a) * (raio - 6), cy + Math.sin(a) * (raio - 6)); g.stroke();
+  g.shadowBlur = 0;
+  g.fillStyle = cor;
+  g.beginPath(); g.arc(cx + Math.cos(a) * raio, cy + Math.sin(a) * raio, 6, 0, 2 * Math.PI); g.fill();
+  g.globalAlpha = 1;
+  g.fillStyle = "#0b0f15"; g.strokeStyle = "rgba(255,255,255,0.18)"; g.lineWidth = 2;
+  g.beginPath(); g.arc(cx, cy, 11, 0, 2 * Math.PI); g.fill(); g.stroke();
+}
+
+// Desenha o desvio em cents dos últimos 10 segundos, colorido por afinado, baixo e alto.
+function desenharHistorico() {
+  const [g, w, h] = ajustarCanvas($("historico"));
+  g.clearRect(0, 0, w, h);
+  const esq = 34, y = v => h / 2 - v / 50 * (h / 2 - 10);
+  g.fillStyle = "rgba(52,211,153,0.10)";
+  g.fillRect(esq, y(5), w - esq, y(-5) - y(5));
+  g.font = "11px Inter, system-ui, sans-serif"; g.textAlign = "right"; g.textBaseline = "middle";
+  [-50, -25, 0, 25, 50].forEach(v => {
+    g.strokeStyle = v === 0 ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.06)";
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(esq, y(v)); g.lineTo(w, y(v)); g.stroke();
+    g.fillStyle = "rgba(139,149,163,0.8)";
+    g.fillText(v === 0 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v), esq - 8, y(v));
+  });
+  const agora = performance.now();
+  const pts = hist.map(p => ({ x: esq + (1 - (agora - p.t) / 10000) * (w - esq), c: p.c }));
+  let seg = [];
+  const fechar = () => {
+    if (seg.length < 2) { seg = []; return; }
+    g.lineWidth = 2.5; g.lineJoin = "round";
+    for (let i = 1; i < seg.length; i++) {
+      const m = (seg[i].c + seg[i - 1].c) / 2;
+      g.strokeStyle = Math.abs(m) <= 5 ? CORES.afinado : m < 0 ? CORES.baixo : CORES.alto;
+      g.beginPath(); g.moveTo(seg[i - 1].x, y(seg[i - 1].c)); g.lineTo(seg[i].x, y(seg[i].c)); g.stroke();
+    }
+    seg = [];
+  };
+  pts.forEach(p => { if (p.c === null) fechar(); else seg.push({ x: p.x, c: Math.max(-50, Math.min(50, p.c)) }); });
+  fechar();
+  const ult = pts.length ? pts[pts.length - 1] : null;
+  if (ult && ult.c !== null) {
+    const c = Math.max(-50, Math.min(50, ult.c));
+    const cor = Math.abs(c) <= 5 ? CORES.afinado : c < 0 ? CORES.baixo : CORES.alto;
+    g.fillStyle = cor; g.shadowColor = cor; g.shadowBlur = 10;
+    g.beginPath(); g.arc(ult.x, y(c), 4.5, 0, 2 * Math.PI); g.fill();
+    g.shadowBlur = 0;
+  }
+}
+
+function posicionarMarcador() {
+  $("marcador").style.left = `calc(${(Number($("limiar").value) + 80) / 80 * 100}% - 1px)`;
+}
+
+// Nível do i-ésimo harmônico (dB) para o registro CSV.
+function hdb(r, i) {
+  const h = r.espectro && r.espectro.harmonicos_db;
+  return h && h.length > i ? h[i].toFixed(1) : "";
+}
+
+// Guarda o espectro do bloco (com suavização leve só para exibição) e monta o texto dos harmônicos,
+// com os avisos de fundamental fraca e de energia em f0/2 (possível erro de oitava).
+function atualizarEspectro(r) {
+  espec = r.espectro;
+  if (!especVis || especVis.length !== espec.db.length) especVis = espec.db.slice();
+  else for (let i = 0; i < espec.db.length; i++) especVis[i] = 0.5 * especVis[i] + 0.5 * espec.db[i];
+  f0Bloco = r.estado === "nota" ? r.f0 : 0;
+  meioForte = false;
+  corBloco = r.estado === "nota" ? CORES[r.classe] || "#34d399" : "#8b95a3";
+  const h = espec.harmonicos_db || [];
+  if (!f0Bloco || !h.length) {
+    $("harmInfo").textContent = r.estado === "silencio" ? "silêncio (abaixo do limiar)" : "sem nota definida";
+    return;
+  }
+  const maior = Math.max(...h);
+  const fraca = h[0] < maior - 6;
+  const meio = espec.meio_f0_db;
+  meioForte = meio !== null && meio !== undefined && meio > -24;
+  $("harmInfo").innerHTML = `f0 do bloco <b>${f0Bloco.toFixed(2)} Hz</b> · ` +
+    h.slice(0, 5).map((v, i) => `<span class="${i === 0 && fraca ? "fraca" : ""}">${i + 1}º ${v.toFixed(0)} dB</span>`).join(" · ") +
+    (fraca ? ` <span class="fraca">· fundamental fraca</span>` : "") +
+    (meioForte ? ` <span class="fraca">· energia em ½ f0: ${meio.toFixed(0)} dB (possível erro de oitava)</span>` : "");
+}
+
+// Desenha o espectro de 0 a 1100 Hz com f0, harmônicos e a marca de f0/2.
+function desenharEspectro() {
+  const [g, w, h] = ajustarCanvas($("espectro"));
+  g.clearRect(0, 0, w, h);
+  const esq = 34, base = h - 22, topo = 8;
+  const fmax = espec ? espec.df_hz * especVis.length : 1100;
+  const X = f => esq + f / fmax * (w - esq - 6);
+  const Y = db => topo + (-Math.max(-80, Math.min(0, db)) / 80) * (base - topo);
+  g.font = "11px Inter, system-ui, sans-serif";
+  g.textBaseline = "middle";
+  [0, -20, -40, -60, -80].forEach(db => {
+    g.strokeStyle = "rgba(255,255,255,0.06)"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(esq, Y(db)); g.lineTo(w, Y(db)); g.stroke();
+    g.fillStyle = "rgba(139,149,163,0.8)"; g.textAlign = "right";
+    g.fillText(db + "", esq - 8, Y(db));
+  });
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (let f = 0; f <= fmax; f += 100) {
+    g.fillStyle = "rgba(139,149,163,0.8)";
+    g.fillText(f + (f === 0 ? "" : ""), X(f), base + 6);
+  }
+  g.textAlign = "right"; g.fillText("Hz", w - 4, base + 6);
+  if (!espec) return;
+  if (f0Bloco > 0 && meioForte && f0Bloco / 2 <= fmax) {
+    const x = X(f0Bloco / 2);
+    g.strokeStyle = "#fb7185"; g.lineWidth = 1.6; g.setLineDash([2, 3]);
+    g.beginPath(); g.moveTo(x, topo); g.lineTo(x, base); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#fb7185"; g.textAlign = "right"; g.textBaseline = "top";
+    g.fillText("½ f0", x - 4, topo + 2);
+  }
+  if (f0Bloco > 0) {
+    for (let k = 1; k <= 6 && k * f0Bloco <= fmax; k++) {
+      const x = X(k * f0Bloco);
+      g.strokeStyle = k === 1 ? corBloco : "rgba(238,242,247,0.25)";
+      g.lineWidth = k === 1 ? 1.6 : 1;
+      g.setLineDash([4, 4]);
+      g.beginPath(); g.moveTo(x, topo); g.lineTo(x, base); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = k === 1 ? corBloco : "rgba(238,242,247,0.55)";
+      g.textAlign = "left"; g.textBaseline = "top";
+      g.fillText(k + "º", x + 4, topo + 2);
+    }
+  }
+  const grad = g.createLinearGradient(0, topo, 0, base);
+  grad.addColorStop(0, "rgba(96,165,250,0.45)");
+  grad.addColorStop(1, "rgba(96,165,250,0.02)");
+  g.beginPath(); g.moveTo(X(0), base);
+  especVis.forEach((v, i) => g.lineTo(X(i * espec.df_hz), Y(v)));
+  g.lineTo(X(fmax), base); g.closePath();
+  g.fillStyle = grad; g.fill();
+  g.beginPath();
+  especVis.forEach((v, i) => i ? g.lineTo(X(i * espec.df_hz), Y(v)) : g.moveTo(X(0), Y(v)));
+  g.strokeStyle = "#60a5fa"; g.lineWidth = 1.4; g.stroke();
+}
+
+// Laço de desenho (cerca de 60 quadros por segundo), independente da chegada das respostas.
+function laco() { desenharMedidor(); desenharEspectro(); desenharHistorico(); requestAnimationFrame(laco); }
+
+$("iniciar").onclick = () => rodando ? parar() : iniciar();
+document.querySelectorAll("#metodos button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#metodos button").forEach(x => x.classList.remove("ativo"));
+  b.classList.add("ativo");
+  metodo = b.dataset.m;
+  enviarConfig();
+});
+$("filtro").onchange = enviarConfig;
+$("limiar").oninput = () => { $("vlimiar").textContent = $("limiar").value + " dBFS"; posicionarMarcador(); enviarConfig(); };
+$("baixar").onclick = () => {
+  const linhas = [["hora", "metodo", "filtro", "estado", "nota", "f0_bloco_hz", "f0_estavel_hz", "cents", "classe", "clareza", "rms_db", "t_proc_ms", "rtt_ms", "harm1_db", "harm2_db"], ...registro];
+  const blob = new Blob([linhas.map(l => l.join(";")).join("\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "registro_afinador.csv"; a.click();
+};
+posicionarMarcador();
+laco();
+</script>
+</body>
+</html>

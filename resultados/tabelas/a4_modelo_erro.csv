@@ -1,0 +1,7 @@
+comparacao;correlacao;diferenca_media_cents;diferenca_rms_cents;erro_max_medido_cents;erro_max_modelo_cents;amostras_por_periodo
+modelo × medido (autocorrelação, 8 kHz);0,9956;-0,0549;0,3614;;;
+oitava 2 (64–127 Hz);;;;0,2716;0,0421;62.9–125.9
+oitava 3 (127–254 Hz);;;;0,3052;0,3228;31.5–62.9
+oitava 4 (254–508 Hz);;;;3,0113;3,0261;15.7–31.5
+oitava 5 (508–1017 Hz);;;;11,5085;13,8347;7.9–15.7
+oitava 6 (1017–1077 Hz);;;;11,8547;11,3743;7.4–7.9

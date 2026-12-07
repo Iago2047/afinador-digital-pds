@@ -1,0 +1,3 @@
+filtro;ordem;coeficientes;mult_por_amostra_saida;fase_linear;ripple_banda_passante_dB;atenuacao_rejeicao_dB;borda_rejeicao_Hz;atraso_grupo_medio_ms;variacao_atraso_60_1100Hz_ms;variacao_atraso_60_3200Hz_ms
+FIR (janela de Kaiser, usado no resample_poly);120;121;121;sim;0,0237;55,3139;4800;1,2500;0,0000;0,0000
+IIR elíptico (mesma especificação);7;24;120;não;0,0300;55,3139;4800;0,2787;0,0154;0,6297

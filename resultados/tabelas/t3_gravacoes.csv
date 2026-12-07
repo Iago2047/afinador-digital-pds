@@ -1,0 +1,4 @@
+fonte;metodo;blocos;acerto_pct;cents_medio;cents_desvio
+violao;autocorrelacao;4300;87,8372;0,8611;16,8092
+violao;fft;5082;57,0641;-0,3706;18,0075
+violao;hibrido;4300;88,0000;0,9380;16,2775

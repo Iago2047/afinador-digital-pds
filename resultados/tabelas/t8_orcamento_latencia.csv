@@ -1,0 +1,6 @@
+componente;ms
+acúmulo de um bloco de envio (hop de 512 amostras a 8 kHz);64,0000
+atraso de grupo da janela de análise (N/2 = 1024 amostras);128,0000
+ida e volta pelo WebSocket (medido);3,2066
+processamento no servidor (medido);1,4139
+total estimado;196,6205

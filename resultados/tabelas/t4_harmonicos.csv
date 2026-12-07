@@ -1,0 +1,17 @@
+caso;metodo;erro_oitava_%;n;erro_medio;desvio_padrao;rmse;erro_max;taxa_falhas_%
+harmônicos fortes (2º = 3× fund.);Autocorrelação;4,0816;49;0,3145;2,6830;2,7014;9,8785;4,0816
+harmônicos fortes (2º = 3× fund.);FFT;75,5102;49;0,0001;0,0001;0,0002;0,0003;75,5102
+harmônicos fortes (2º = 3× fund.);Híbrido;0,0000;49;0,0028;0,0190;0,0192;0,0943;0,0000
+harmônicos fortes (2º = 3× fund.);Híbrido 16 kHz;0,0000;49;0,0025;0,0184;0,0186;0,0896;0,0000
+fundamental fraca (10%);Autocorrelação;6,1224;49;0,6572;3,1880;3,2550;11,1005;8,1633
+fundamental fraca (10%);FFT;75,5102;49;0,0001;0,0001;0,0002;0,0003;75,5102
+fundamental fraca (10%);Híbrido;0,0000;49;0,0020;0,0129;0,0131;0,0746;2,0408
+fundamental fraca (10%);Híbrido 16 kHz;0,0000;49;0,0018;0,0129;0,0130;0,0753;0,0000
+fundamental ausente;Autocorrelação;6,1224;49;0,6587;3,1917;3,2590;11,1110;8,1633
+fundamental ausente;FFT;77,5510;49;;;;;100,0000
+fundamental ausente;Híbrido;0,0000;49;0,0003;0,0076;0,0076;0,0409;2,0408
+fundamental ausente;Híbrido 16 kHz;0,0000;49;0,0000;0,0077;0,0077;0,0421;0,0000
+corda dedilhada (Karplus-Strong);Autocorrelação;0,0000;6;0,3097;1,5666;1,5969;2,5509;0,0000
+corda dedilhada (Karplus-Strong);FFT;33,3333;6;-0,0015;0,0000;0,0015;0,0015;83,3333
+corda dedilhada (Karplus-Strong);Híbrido;0,0000;6;-0,0031;0,0058;0,0066;0,0156;0,0000
+corda dedilhada (Karplus-Strong);Híbrido 16 kHz;0,0000;6;-0,0034;0,0062;0,0071;0,0166;0,0000

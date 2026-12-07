@@ -1,0 +1,526 @@
+\documentclass[conference,a4paper]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{icomma}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cite}
+
+\graphicspath{{figuras/}}
+\newcommand{\cents}{\,\text{cents}}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{document}
+
+\title{Afinador Digital Web com Estimação Híbrida da\\Frequência Fundamental: Projeto e Validação}
+
+\author{
+\IEEEauthorblockN{Eric Naoki Sugauara Kamakawa (RA 2669471) \quad Iago Leonardo Alves Martins Sitta (RA 2669536)}
+\IEEEauthorblockA{Engenharia de Computação --- Universidade Tecnológica Federal do Paraná (UTFPR)\\
+Processamento Digital de Sinais, 2026/2 --- prof. Daniel Campos}
+}
+
+\maketitle
+
+\begin{abstract}
+Este trabalho apresenta um afinador digital em que o navegador capta o microfone e envia o áudio por WebSocket a um servidor em Python, que estima a frequência fundamental, identifica a nota mais próxima e devolve o desvio em cents para um medidor em tempo real. A estimação combina autocorrelação normalizada, que escolhe a fundamental, com a FFT janelada e interpolada, que refina a frequência pelos harmônicos. O sistema foi validado com tons sintéticos de frequência conhecida e com 95 batidas de violão gravadas pela equipe em quatro baterias, comparadas a uma FFT de 1~s a 48~kHz e a afinadores comerciais. Nos tons sintéticos, o erro máximo do método híbrido foi de 0,97~cent. Nas gravações reais, a diferença mediana em relação à referência foi de 1,9~cent, com 96\% das batidas dentro de $\pm5$~cents, repetibilidade melhor que 1,2~cent e nenhuma nota falsa no ruído ambiente. Numa sessão ao vivo no navegador, a ida e volta até o servidor teve mediana de 3,1~ms, incluindo o processamento; a latência estimada é de cerca de 195~ms, dominada pela janela de análise, e a leitura estável chegou em 120 a 260~ms nas cordas D3, B3 e E4. A principal limitação é o erro de oitava no ataque da corda Mi grave (19,8\% dos blocos), causado pela fundamental captada 17~dB abaixo do segundo harmônico.
+\end{abstract}
+
+\begin{IEEEkeywords}
+afinador digital, frequência fundamental, autocorrelação, FFT, janelamento, aplicação web.
+\end{IEEEkeywords}
+
+%======================================================================
+\section{Introdução}
+%======================================================================
+
+Um afinador recebe o som de um instrumento, estima sua frequência fundamental $f_0$, associa essa frequência à nota musical mais próxima e indica quanto a execução está acima ou abaixo da afinação de referência. Apesar de simples na descrição, a tarefa reúne vários problemas clássicos de processamento digital de sinais (PDS): escolha da taxa de amostragem e da janela de análise, resolução espectral, distinção entre a fundamental e seus harmônicos, robustez a ruído e silêncio e latência aceitável para uso interativo \cite{gerhard2003}.
+
+O objetivo deste projeto é construir um afinador funcional de ponta a ponta e, sobretudo, caracterizar quantitativamente seu desempenho: erro de estimação, taxa de acerto de nota, robustez, latência e limitações. A arquitetura escolhida é uma aplicação web com processamento em Python, o que reduz a complexidade de hardware. Por isso, seguindo a regra de equilíbrio de complexidade do projeto, a maior parte do esforço foi concentrada em processamento de sinais e em análise e validação.
+
+As contribuições são: (i) um estimador híbrido que usa a autocorrelação normalizada para escolher a fundamental e a FFT para refiná-la; (ii) uma bateria de nove testes com sinais sintéticos e quatro baterias de gravações reais de violão; (iii) a identificação, com dados, das causas dos erros remanescentes; e (iv) uma interface que mostra o espectro de cada bloco e avisa quando há risco de erro de oitava.
+
+O artigo está organizado assim: a Seção~\ref{sec:teoria} resume a fundamentação teórica; a Seção~\ref{sec:arq} descreve a arquitetura e os parâmetros; a Seção~\ref{sec:metodo} apresenta a metodologia experimental; a Seção~\ref{sec:resultados} discute os resultados; a Seção~\ref{sec:escopo} documenta as mudanças em relação à proposta; e a Seção~\ref{sec:conclusao} conclui.
+
+%======================================================================
+\section{Fundamentação teórica}\label{sec:teoria}
+%======================================================================
+
+\subsection{Notas musicais e desvio em cents}
+
+Na escala igualmente temperada com referência $A_4 = 440$~Hz, a frequência da nota MIDI $m$ é
+\begin{equation}
+f(m) = 440 \cdot 2^{(m-69)/12}.
+\end{equation}
+Dada uma estimativa $\hat f_0$, a nota mais próxima é $\hat m = \operatorname{round}\big(69 + 12\log_2(\hat f_0/440)\big)$, e o desvio em relação a ela é
+\begin{equation}
+e = 1200 \log_2\!\left(\frac{\hat f_0}{f(\hat m)}\right) \quad \text{[cents]},
+\label{eq:cents}
+\end{equation}
+em que 100~cents correspondem a um semitom. O desvio é sempre medido em relação à nota mais próxima, de modo que $|e| \le 50$~cents. Adotou-se a tolerância de $\pm5$~cents para classificar a nota como afinada.
+
+\subsection{Amostragem, aliasing e decimação}
+
+Um sinal amostrado a $f_s$ representa sem ambiguidade apenas frequências abaixo de $f_s/2$; componentes acima disso são rebatidas (aliasing) \cite{oppenheim2010,holton2021}. Na captura, a placa de som aplica um filtro anti-aliasing \emph{analógico} antes do conversor A/D a 44,1 ou 48~kHz. A faixa de interesse do afinador vai de 65~Hz (C2) a 1047~Hz (C6); a 8~kHz, a frequência de Nyquist de 4~kHz ainda inclui até o terceiro harmônico da nota mais aguda. Por isso o sinal é reduzido de 48 para 8~kHz (fator $M=6$). Antes de descartar amostras, é preciso um filtro anti-aliasing \emph{digital} passa-baixas com corte em $\pi/M$ \cite{crochiere1983}:
+\begin{equation}
+y[n] = \sum_{k} h[k]\, x[Mn - k].
+\end{equation}
+A implementação usa a reamostragem polifásica da biblioteca SciPy \cite{virtanen2020}, com um filtro FIR de fase linear projetado pelo método da janela de Kaiser.
+
+\subsection{DFT, janelamento e interpolação}
+
+Para um bloco de $N$ amostras, a DFT avalia a DTFT em $N$ frequências igualmente espaçadas, com resolução
+\begin{equation}
+\Delta f = \frac{f_s}{N}.
+\end{equation}
+Com $f_s = 8$~kHz e $N = 2048$, $\Delta f \approx 3{,}9$~Hz, o que equivale a cerca de 81~cents perto de 82~Hz (corda Mi grave). Sem refinamento, a FFT pura não serve como afinador.
+
+Truncar o sinal em $N$ amostras equivale a multiplicá-lo por uma janela retangular, cuja DTFT (kernel de Dirichlet) tem lobos laterais a $-13$~dB que espalham energia para bins vizinhos (vazamento espectral). A janela de Hann,
+\begin{equation}
+w[n] = 0{,}5 - 0{,}5\cos\!\left(\frac{2\pi n}{N-1}\right),
+\end{equation}
+reduz o maior lobo lateral para cerca de $-31$~dB, ao custo de um lobo principal mais largo \cite{harris1978}. O preenchimento com zeros (zero-padding) até $N_\text{FFT}$ amostras não melhora a resolução, mas amostra a DTFT com mais pontos. A posição do pico é então refinada por interpolação parabólica sobre a magnitude em dB dos três bins em torno do máximo, $\alpha$, $\beta$ e $\gamma$ \cite{smith1987}:
+\begin{equation}
+\delta = \frac{1}{2}\,\frac{\alpha - \gamma}{\alpha - 2\beta + \gamma},
+\qquad
+\hat f = (k^* + \delta)\,\frac{f_s}{N_\text{FFT}}.
+\label{eq:parab}
+\end{equation}
+
+\subsection{Autocorrelação normalizada}
+
+Um sinal periódico de período $T_0 = 1/f_0$ é parecido consigo mesmo deslocado de $\tau_0 = f_s/f_0$ amostras. A autocorrelação
+\begin{equation}
+r[\tau] = \sum_{n} x[n]\,x[n+\tau] = (x * \tilde x)[\tau], \qquad \tilde x[n] = x[-n],
+\end{equation}
+é a convolução do sinal com sua versão invertida no tempo e pode ser calculada pela FFT como $r = \text{IDFT}\{|X|^2\}$, com zero-padding de pelo menos $2N$ para evitar a correlação circular \cite{oppenheim2010}. Para tornar a medida independente da energia, usa-se a função de diferença quadrática normalizada (NSDF) \cite{mcleod2005}:
+\begin{equation}
+n'[\tau] = \frac{2\,r[\tau]}{\sum_{j} \left(x[j]^2 + x[j+\tau]^2\right)} \in [-1, 1].
+\end{equation}
+O período é o primeiro pico de $n'$ cujo valor é pelo menos $k = 0{,}88$ vezes o maior pico. O valor de $n'$ nesse pico, chamado aqui de \emph{clareza}, serve também como indicador de confiança: vale 1 para um sinal perfeitamente periódico e fica perto de 0 para ruído. Como o atraso é inteiro, a resolução é limitada: um passo de atraso vale
+\begin{equation}
+\Delta e \approx 1200 \log_2\!\left(\frac{\tau_0}{\tau_0 - 1}\right),
+\label{eq:lag}
+\end{equation}
+cerca de 18~cents a 82~Hz ($\tau_0 \approx 97$) e mais de 200~cents a 1~kHz ($\tau_0 = 8$). A interpolação parabólica do pico de $n'$ reduz esse erro, mas não o elimina. A autocorrelação tende a escolher múltiplos do período verdadeiro (erro de oitava para baixo), enquanto o pico da FFT tende a escolher o harmônico mais forte (erro de oitava para cima) \cite{decheveigne2002}.
+
+\subsection{Método híbrido}
+
+O método proposto combina os pontos fortes das duas técnicas:
+\begin{enumerate}
+\item a autocorrelação normalizada fornece o candidato $f_\text{ac}$, robusto a fundamental fraca;
+\item uma verificação espectral dobra $f_\text{ac}$ quando os harmônicos ímpares (1º, 3º e 5º) têm menos de 15\% da amplitude dos pares, sinal de que a autocorrelação escolheu o dobro do período;
+\item a FFT com janela de Hann ($N_\text{FFT} = 16384$, zero-padding de 8$\times$) localiza, com a interpolação~\eqref{eq:parab}, os picos $f_h$ dos cinco primeiros harmônicos em $\pm3\%$ de $h\,f_\text{ac}$, e a estimativa final é a média ponderada pelas amplitudes $A_h$:
+\begin{equation}
+\hat f_0 = \frac{\sum_h A_h\, f_h / h}{\sum_h A_h}.
+\end{equation}
+\end{enumerate}
+
+\subsection{Filtro IIR de rede}
+
+O zumbido da rede elétrica (60~Hz e harmônicos) é tonal e pode ser confundido com uma nota. Para atenuá-lo, foi incluída em cascata uma seção passa-altas Butterworth de 2ª ordem com corte em 40~Hz e três filtros rejeita-faixa (notch) de 2ª ordem em $f_r \in \{60, 120, 180\}$~Hz, cada um com
+\begin{equation}
+H(z) = \frac{1 - 2\cos\omega_r\, z^{-1} + z^{-2}}{1 - 2\rho\cos\omega_r\, z^{-1} + \rho^2 z^{-2}},
+\qquad \omega_r = \frac{2\pi f_r}{f_s},
+\end{equation}
+em que os zeros ficam sobre a circunferência unitária e os polos, de raio $\rho < 1$, ficam logo dentro dela, junto aos zeros, definindo a largura de banda $f_r/Q$ com $Q = 30$ \cite{oppenheim2010}.
+
+\subsection{Decisão e estabilização}
+
+Um bloco só é aceito como nota se (i) seu nível RMS, $L = 20\log_{10}\sqrt{\tfrac1N\sum x^2[n]}$, superar o limiar de $-50$~dBFS e (ii) a clareza superar um mínimo. Para que o medidor não oscile, a frequência exibida é a mediana geométrica das últimas $K = 5$ estimativas aceitas.
+
+%======================================================================
+\section{Arquitetura e implementação}\label{sec:arq}
+%======================================================================
+
+A Fig.~\ref{fig:arq} mostra a cadeia completa. O navegador captura o microfone com a Web Audio API \cite{webaudio}, com cancelamento de eco, supressão de ruído e controle automático de ganho desligados, para que o sinal não seja alterado. Um \emph{AudioWorklet} acumula blocos de 64~ms, que são enviados com um carimbo de tempo por WebSocket \cite{rfc6455} a um servidor escrito em Python com NumPy e SciPy \cite{harris2020,virtanen2020}. Todo o processamento de sinais ocorre no servidor, que devolve nota, frequência, desvio, clareza, nível, tempo de processamento e o espectro do bloco. A interface (Fig.~\ref{fig:interface}) mostra o medidor de cents, o espectro com os harmônicos marcados, o histórico dos últimos 10~s e as métricas de desempenho, e permite trocar o método e ligar ou desligar o filtro durante o uso. O mesmo módulo de PDS é usado por scripts \emph{offline} que processam arquivos de áudio e geram as tabelas e figuras deste artigo. Os parâmetros estão na Tabela~\ref{tab:param}.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  bloco/.style={draw, rounded corners=3pt, align=flush left, inner sep=4pt, minimum height=1.35cm, text width=2.75cm},
+  seta/.style={-{Stealth[length=2.2mm]}, thick},
+  grupo/.style={draw, dashed, rounded corners=5pt, inner xsep=8pt, inner ysep=8pt}
+]
+\node[bloco] (pre) {\textbf{Pré-processamento}\\ remove DC\\ FIR + decimação\\ para 8 kHz};
+\node[bloco, right=0.45cm of pre] (iir) {\textbf{Filtro IIR}\\ passa-altas 40 Hz\\ notches 60, 120\\ e 180 Hz};
+\node[bloco, right=0.45cm of iir] (lim) {\textbf{Decisão}\\ nível RMS acima\\ de $-50$ dBFS\\ e clareza mínima};
+\node[bloco, right=0.45cm of lim] (est) {\textbf{Estimação de $f_0$}\\ autocorrelação\\ + FFT (Hann)\\ $N = 2048$ (256 ms)};
+\node[bloco, right=0.45cm of est] (nota) {\textbf{Nota e cents}\\ MIDI mais próxima\\ desvio $e$, $\pm5$ cents\\ mediana de $K = 5$};
+\node[bloco, above=1.7cm of pre] (aq) {\textbf{Aquisição}\\ microfone mono\\ 44,1 ou 48 kHz\\ blocos de 64 ms};
+\node[bloco, above=1.7cm of nota] (ui) {\textbf{Interface}\\ nota, Hz e medidor\\ espectro, histórico\\ métricas, CSV};
+\begin{scope}[on background layer]
+\node[grupo, fit=(aq)(ui)] (nav) {};
+\node[grupo, fit=(pre)(nota)] (srv) {};
+\end{scope}
+\node[anchor=south west, font=\footnotesize\bfseries] at (nav.north west) {Navegador (front-end): Web Audio API};
+\node[anchor=north west, font=\footnotesize\bfseries] at (srv.south west) {Servidor Python (back-end): NumPy e SciPy};
+\draw[seta] (aq.south) -- node[right, font=\scriptsize]{WebSocket: áudio} (pre.north);
+\draw[seta] (pre) -- (iir);
+\draw[seta] (iir) -- (lim);
+\draw[seta] (lim) -- (est);
+\draw[seta] (est) -- (nota);
+\draw[seta] (nota.north) -- node[left, font=\scriptsize, align=right]{WebSocket: nota, Hz,\\ cents e espectro} (ui.south);
+\end{tikzpicture}
+\caption{Diagrama de blocos do sistema. Todo o processamento de sinais ocorre no servidor Python; o navegador apenas capta o áudio e exibe o resultado.}
+\label{fig:arq}
+\end{figure*}
+
+O código-fonte (servidor, interface, scripts de teste e análise), as gravações e as tabelas de resultados estão disponíveis em \textcolor{red}{[link do repositório]}.
+
+\begin{table}[t]
+\centering
+\caption{Parâmetros do sistema}
+\label{tab:param}
+\begin{tabularx}{\columnwidth}{@{}lX@{}}
+\toprule
+Parâmetro & Valor e justificativa \\
+\midrule
+Captura & 44,1 ou 48 kHz, mono (taxa nativa do navegador) \\
+Processamento & 8 kHz: Nyquist de 4 kHz cobre o 3º harmônico de C6 \\
+Bloco de análise & $N = 2048$ (256 ms), cerca de 21 períodos de E2 \\
+Atualização & a cada 64 ms (512 amostras a 8 kHz) \\
+Faixa de busca & 60 a 1100 Hz \\
+FFT & Hann, $N_\text{FFT} = 16384$ (zero-padding 8$\times$) \\
+Autocorrelação & NSDF, limiar de pico $k = 0{,}88$ \\
+Decisão & $-50$ dBFS; clareza $\ge 0{,}85$ no tempo real e nas gravações (Seção~\ref{sec:ruido}) \\
+Estabilização & mediana geométrica de $K = 5$ estimativas \\
+Tolerância & afinado se $|e| \le 5$ cents \\
+Filtro de rede & Butterworth 40 Hz + notches $Q = 30$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{interface.png}
+\caption{Interface durante o ataque da corda Mi grave (E2). O afinador mostra E3, mas o espectro revela energia em $\tfrac12 f_0$ (82 Hz) e entre os harmônicos marcados, e a interface avisa do possível erro de oitava. Cerca de 1 s depois, a leitura passa a E2.}
+\label{fig:interface}
+\end{figure}
+
+%======================================================================
+\section{Metodologia experimental}\label{sec:metodo}
+%======================================================================
+
+\subsection{Sinais sintéticos}
+
+Os sinais sintéticos têm frequência conhecida, o que permite medir o erro com exatidão. Foram gerados a 48~kHz e passam pela mesma cadeia (decimação, filtro e estimação) que o áudio do microfone. Os testes, numerados como na proposta (o teste 3 usa as gravações reais), são:
+\begin{itemize}
+\item[1)] tons harmônicos de 65 a 1047~Hz (49 notas, de C2 a C6) com desvios de $-50$ a $+50$~cents, totalizando 343 casos;
+\item[2)] ruído branco com SNR de 30 a $-10$~dB;
+\item[4)] harmônicos fortes, fundamental fraca ou ausente e corda dedilhada sintetizada pelo algoritmo de Karplus--Strong \cite{karplus1983};
+\item[5)] ruído branco, ruído rosa e zumbido de rede, sem nota, de $-80$ a $-20$~dBFS;
+\item[6)] duas notas simultâneas em cinco intervalos (soma de dois tons sintéticos, 10 notas graves por intervalo);
+\item[7)] comparação entre os métodos com $N$ de 512 a 4096 e $f_s$ de 8 e 16~kHz;
+\item[8)] latência do processamento e da ida e volta pelo WebSocket, em loopback (no próprio computador, sem navegador);
+\item[9)] repetibilidade em 20 repetições com ruído.
+\end{itemize}
+As métricas são o erro médio, o desvio-padrão, a raiz do erro quadrático médio (RMSE) e o erro máximo, todos em cents. Estimativas com $|e| > 50$~cents são contadas como falhas e ficam fora das demais métricas.
+
+\subsection{Gravações reais}
+
+As cordas soltas de um violão (E2, A2, D3, G3, B3 e E4) foram gravadas pela equipe com o microfone embutido de um notebook (conjunto de microfones digitais com tecnologia Intel Smart Sound, configurado no Windows para 48~kHz e 16~bits, volume de entrada em 100 e aprimoramentos de áudio desativados), no programa Audacity~4.0 (captura pelo WASAPI, um canal, 48~kHz, edição em ponto flutuante de 32~bits e exportação em WAV PCM de 16~bits), a cerca de 50~cm do instrumento, em um quarto. Com os aprimoramentos desativados, o sinal gravado não passa por supressão de ruído nem controle automático de ganho do sistema, como na captura pelo navegador. Cada arquivo contém cinco batidas de mesma força, com cerca de 3~s de duração, separadas por silêncio. Foram feitas quatro baterias (Tabela~\ref{tab:baterias}), num total de 95 batidas.
+
+\begin{table}[t]
+\centering
+\caption{Baterias de gravação}
+\label{tab:baterias}
+\begin{tabularx}{\columnwidth}{@{}clX@{}}
+\toprule
+\# & Condição & Referência \\
+\midrule
+01 & afinado & afinador do Google, antes de gravar \\
+02 & desafinado por acaso & Cifra Club cerca de 45 min antes; as cordas se moveram \\
+03 & desafinado $\pm20$ cents & frequência lida no app Cifra Club antes de gravar \\
+04 & Lá a cerca de $-60$ cents & idem (106,3 Hz) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Como afinadores comerciais têm resolução e método desconhecidos, adotou-se como referência principal uma estimativa independente e muito mais precisa que a do afinador: a FFT de 1~s de sinal a 48~kHz, com janela de Hann, zero-padding de 8$\times$ e interpolação parabólica do pico da fundamental, procurado perto da frequência nominal da corda. Ela é calculada na parte estável de cada batida (0,8 a 2,0~s após o ataque, justificativa na Seção~\ref{sec:decaimento}). O afinador é avaliado nos mesmos blocos de 256~ms e 64~ms de passo usados no tempo real. O ataque de cada batida é detectado pelo aumento de mais de 12~dB na energia em blocos de 20~ms. O ruído do quarto foi medido no silêncio inicial de cada arquivo.
+
+\subsection{Sessão ao vivo}
+
+Para medir a latência no uso real, foi feita uma sessão de 127~s na interface, com o servidor no mesmo notebook e nas mesmas condições das gravações, tocando cada corda solta de 5 a 7 vezes (33 batidas). Para cada bloco, a interface registra a nota, o desvio, a clareza, o tempo de processamento informado pelo servidor e a ida e volta, medida pelo navegador entre o envio do bloco e a chegada da resposta; a ida e volta, portanto, já inclui o processamento. As batidas foram separadas pela subida de mais de 10~dB no nível do bloco em relação aos cinco anteriores. Para cada batida, mediu-se o tempo desde esse primeiro bloco com som até a primeira nota exibida e até a leitura estável, definida como três blocos seguidos na nota certa e a até 5~cents da leitura mediana entre 0,8 e 2,0~s. O atraso de entrada do sistema operacional, entre o microfone e o navegador, não é medido por esse registro.
+
+%======================================================================
+\section{Resultados e discussão}\label{sec:resultados}
+%======================================================================
+
+\subsection{Escolha dos parâmetros}
+
+A Fig.~\ref{fig:aliasing} mostra por que o filtro de decimação é necessário: sem ele, os harmônicos de um dente de serra de 1046,5~Hz acima de 4~kHz são rebatidos para dentro da banda, e 6,1\% das estimativas falham; com o FIR de 121 coeficientes (atenuação de 55~dB a partir de 4,8~kHz), o RMSE cai para 0,0004~cent. O FIR tem fase linear (atraso constante de 1,25~ms). Um IIR elíptico de ordem~7 com a mesma especificação teria atraso menor (0,28~ms), mas não constante: varia 0,63~ms dentro da banda útil.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{a1_aliasing.png}
+\caption{Aliasing: espectro de um dente de serra de 1046,5 Hz decimado de 48 para 8 kHz sem filtro (vermelho) e com o FIR anti-aliasing (azul).}
+\label{fig:aliasing}
+\end{figure}
+
+A Fig.~\ref{fig:janelas} justifica a janela de Hann e o zero-padding: sem interpolação, o erro da FFT é dominado pelo espaçamento dos bins (RMSE de 7,0~cents sem zero-padding); com interpolação parabólica, a janela de Hann com zero-padding de 8$\times$ atinge 0,013~cent, contra 0,11~cent da retangular, cujos lobos laterais a $-13$~dB distorcem os bins usados na interpolação.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{a3_erro_janela_zp.png}
+\caption{Erro da estimativa pela FFT em função da janela e do zero-padding ($N = 2048$, SNR de 30 dB).}
+\label{fig:janelas}
+\end{figure}
+
+O tamanho do bloco é um compromisso entre precisão e latência (Fig.~\ref{fig:t7}). Com o método híbrido a 8~kHz e SNR de 10~dB, o RMSE cai de 0,74~cent com $N = 512$ (64~ms) para 0,088~cent com $N = 2048$ (256~ms), sem falhas. Dobrar a taxa para 16~kHz com a mesma duração de janela não melhora o híbrido (0,092~cent com $N = 4096$) e aumenta o custo. Já a autocorrelação pura fica em torno de 4~cents a 8~kHz, qualquer que seja $N$, porque é limitada pela resolução do atraso, e só melhora a 16~kHz. O modelo teórico da Eq.~\eqref{eq:lag} com interpolação reproduz o erro medido da autocorrelação com correlação de 0,996 (Fig.~\ref{fig:modelo}): o erro cresce com a frequência porque há menos amostras por período (menos de 16 acima de 508~Hz). Por isso a autocorrelação foi usada apenas para escolher a fundamental, e a precisão final vem da FFT.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{t7_metodos_N_fs.png}
+\caption{Teste 7: RMSE, erro máximo e tempo de processamento por bloco em função da duração da janela, para os três métodos a 8 e 16 kHz (SNR de 10 dB).}
+\label{fig:t7}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{a4_modelo_erro_autocorrelacao.png}
+\caption{Erro da autocorrelação: modelo teórico com e sem interpolação comparado ao erro medido no teste 1.}
+\label{fig:modelo}
+\end{figure}
+
+\subsection{Sinais sintéticos}
+
+Nos 343 tons do teste 1 (Fig.~\ref{fig:t1}), o método híbrido teve RMSE de 0,095~cent e erro máximo de 0,97~cent, sem falhas; a FFT pura, RMSE de 0,22~cent, mas 1,2\% de falhas; e a autocorrelação, RMSE de 3,2~cents e erro máximo de 11,9~cents nas notas agudas. Com ruído branco (Fig.~\ref{fig:t2}), o híbrido manteve RMSE abaixo de 0,3~cent e no máximo 4\% de falhas até 0~dB de SNR, degradando apenas a $-10$~dB (18\% de falhas). A FFT pura erra a nota em 53 a 64\% dos casos com harmônicos de amplitudes aleatórias, porque escolhe o harmônico mais forte; no teste 4, isso chega a 75,5\% de erros de oitava com harmônicos fortes ou fundamental fraca, contra 0\% do híbrido. Na repetibilidade sintética (teste 9), o desvio-padrão do híbrido ficou abaixo de 0,03~cent, enquanto a autocorrelação mostrou um viés sistemático de $-11{,}4$~cents em C6, explicado pela resolução do atraso.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{t1_erro_vs_frequencia.png}
+\caption{Teste 1: erro máximo por frequência para tons de 65 a 1047 Hz com desvios de $\pm50$ cents.}
+\label{fig:t1}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{t2_ruido.png}
+\caption{Teste 2: RMSE e taxa de falhas em função da SNR.}
+\label{fig:t2}
+\end{figure}
+
+\subsection{Gravações reais}
+
+A Fig.~\ref{fig:g1} compara o afinador com a FFT de 1~s nas 95 batidas. Todos os pontos acompanham a diagonal, inclusive os desvios de $\pm20$ e $-60$~cents: a diferença mediana em valor absoluto foi de 1,9~cent, 96\% das batidas ficaram dentro de $\pm5$~cents e o maior desvio foi de 7,8~cents. Por corda, a diferença mediana vai de $-2{,}6$~cents (E2) a $+4{,}2$~cents (G3); a origem dessas diferenças é testada na Seção~\ref{sec:hipotese}. A Tabela~\ref{tab:app} mostra a bateria desafinada de propósito: o afinador concorda com a FFT em até 2,8~cents em cinco das seis cordas e com o app em até 2,5~cents em quatro delas. As diferenças maiores em relação ao app (A2 e G3) aparecem também na FFT, o que indica que a corda mudou entre a leitura no app e a gravação, ou que a anotação foi aproximada. A repetibilidade entre as cinco batidas (Fig.~\ref{fig:g5}) teve desvio-padrão máximo de 1,2~cent.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{g1_medido_vs_referencia.png}
+\caption{Gravações reais: desvio medido pelo afinador em função da referência (FFT de 1 s), com os valores lidos no app de celular (estrelas), e diferença por corda.}
+\label{fig:g1}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Bateria desafinada de propósito: desvio em cents em relação à corda}
+\label{tab:app}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Corda & App & FFT 1 s & Afinador & Afinador $-$ FFT \\
+\midrule
+E2 & $-19{,}2$ & $-14{,}2$ & $-16{,}7$ & $-2{,}8$ \\
+A2 & $+20{,}3$ & $+24{,}1$ & $+24{,}8$ & $+0{,}7$ \\
+D3 & $-20{,}5$ & $-21{,}6$ & $-19{,}8$ & $+1{,}7$ \\
+G3 & $+29{,}8$ & $+14{,}0$ & $+18{,}1$ & $+4{,}2$ \\
+B3 & $-20{,}0$ & $-21{,}0$ & $-20{,}7$ & $+0{,}3$ \\
+E4 & $+20{,}2$ & $+16{,}6$ & $+18{,}5$ & $+1{,}7$ \\
+\midrule
+A2 ($-60$) & $-59{,}2$ & $-59{,}9$ & $-59{,}0$ & $+1{,}1$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{g5_repetibilidade.png}
+\caption{Repetibilidade: desvio-padrão entre as cinco batidas de cada corda.}
+\label{fig:g5}
+\end{figure}
+
+\subsection{Harmônicos e erro de oitava}
+
+Considerando todos os blocos com nota, a nota certa foi exibida em 95,1\% deles, com 4,6\% de erros de oitava. Os erros, porém, concentram-se na corda Mi grave (19,8\% de erros de oitava) e no ataque (Fig.~\ref{fig:g3}): no E2, o acerto cai a 44\% nos primeiros 0,8~s e sobe a 92\% depois. A causa aparece no espectro (Fig.~\ref{fig:g2}): no ataque, a fundamental de 82~Hz chega 17~dB abaixo do segundo harmônico (média das 15 batidas), e na parte estável a diferença cai para cerca de 3~dB. O microfone de notebook capta mal as frequências graves, e a autocorrelação acaba escolhendo o meio período, lendo E3. É exatamente o caso de fundamental fraca do teste 4, agora num sinal real. A Fig.~\ref{fig:g2} mostra ainda que os harmônicos não são múltiplos exatos da fundamental, o que é analisado a seguir.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{g3_acerto_ataque.png}
+\caption{Porcentagem de blocos com a nota certa em função do tempo após o ataque.}
+\label{fig:g3}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{g2_harmonicos.png}
+\caption{Espectro do E2 no ataque e na parte estável, peso de cada harmônico por corda e desvio de $f_h/h$ em relação à fundamental (bateria afinada).}
+\label{fig:g2}
+\end{figure*}
+
+\subsection{Origem da diferença entre o afinador e a FFT de 1~s}\label{sec:hipotese}
+
+A FFT de 1~s mede apenas o pico da fundamental, enquanto o híbrido faz a média de $f_h/h$ dos cinco primeiros harmônicos, ponderada pela amplitude. A hipótese é que, se os harmônicos não forem múltiplos exatos da fundamental, as duas leituras discordam por medirem grandezas diferentes, e não por erro do afinador. Ela foi testada com as mesmas 95 batidas, sem novas gravações (script \texttt{analise\_hipotese.py}, Fig.~\ref{fig:hip}):
+
+\begin{itemize}
+\item \emph{Previsão.} Com $f_h$ e as amplitudes medidos na própria FFT de 1~s, a média ponderada prevê a diferença de cada batida com correlação de 0,96 e resíduo de $0{,}24 \pm 0{,}59$~cent em cinco cordas (80 batidas). O G3 é a exceção: a previsão é de 1,4~cent e a diferença observada, de 4,2~cents.
+\item \emph{Ablação.} Com o refinamento usando só a fundamental, a diferença mediana em valor absoluto cai de 1,9 para 0,36~cent e fica abaixo de 0,8~cent em todas as cordas, exceto no G3 (4,6~cents). Desligar o filtro de rede muda a diferença em menos de 0,02~cent.
+\item \emph{Forma do desvio.} No G3, $f_h/h$ fica cerca de 3~cents acima da fundamental para todos os $h$ de 2 a 5 (resíduo de 0,16~cent em torno de um deslocamento constante), ou seja, é a fundamental que está deslocada em relação aos harmônicos. O modelo de rigidez $f_n = n f_0\sqrt{1+Bn^2}$ \cite{fletcher1998}, que prevê desvios crescentes com $n$, não descreve as cordas medidas: no E2, por exemplo, o 2º harmônico fica 6,7~cents abaixo da fundamental.
+\item \emph{Estabilidade.} Em janelas de 0,25~s, do tamanho do bloco do afinador, a fundamental do G3 oscila com desvio-padrão de 3,9~cents, enquanto a média dos harmônicos varia só 0,25~cent; o mesmo ocorre no A2 (3,9 contra 1,0~cent). Nas outras cordas, a fundamental varia entre 0,4 e 1,8~cent. Como a fundamental do G3 muda dentro do trecho analisado, a FFT de 1~s e a mediana de blocos de 256~ms a ponderam de formas diferentes, o que explica a diferença que a ponderação dos harmônicos não prevê.
+\end{itemize}
+
+O teste confirma a primeira parte da hipótese: as diferenças de $-2{,}6$ a $+4{,}2$~cents vêm de o afinador e a referência definirem a frequência da nota de formas diferentes, e não de erro de estimação, já que, com a mesma definição (só a fundamental), elas ficam abaixo de 1~cent em cinco das seis cordas. A causa física não foi testada diretamente. As duas cordas com fundamental instável, A2 (110~Hz) e G3 (196~Hz), estão nas faixas das duas ressonâncias graves que todo violão possui, de 90 a 120~Hz e de 170 a 250~Hz \cite{christensen1980}, o que é coerente com o acoplamento entre a corda e o corpo do instrumento perturbando a fundamental. Outra explicação possível é o batimento entre as duas polarizações de vibração da corda \cite{fletcher1998}. Distinguir as duas exigiria medir as ressonâncias do corpo deste violão, por exemplo com batidas leves no cavalete com as cordas abafadas. Na prática, a frequência dessas notas não é definida com precisão melhor que alguns cents, o que é compatível com a tolerância de $\pm5$~cents adotada.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{h_hipotese.png}
+\caption{Teste da hipótese. Esquerda: diferença prevista pela ponderação dos harmônicos contra a observada, por batida. Centro: diferença mediana por corda com o híbrido, com o refinamento só pela fundamental e sem o filtro de rede. Direita: fundamental e média de $f_h/h$ ($h = 2$ a 5) em janelas de 0,25~s, para G3 e D3 (mediana e faixa interquartil das 15 batidas; em cinza, a parte estável).}
+\label{fig:hip}
+\end{figure*}
+
+\subsection{Variação da nota ao longo do tempo}\label{sec:decaimento}
+
+A Fig.~\ref{fig:g7} mostra o desvio de cada bloco em relação à parte estável da própria batida. As notas começam mais agudas: o E2 fica cerca de 21~cents acima nos primeiros 0,4~s, o A2 de 6 a 9~cents acima até 0,8~s, e as cordas B3 e E4, cerca de 2~cents. Depois a nota estabiliza e, no fim, cai até 3~cents (A2). O comportamento é compatível com a modulação de tensão em cordas dedilhadas: amplitudes maiores aumentam a tensão média e, com ela, a frequência \cite{tolonen2000}. Isso justifica medir a partir de 0,8~s após o ataque e mostra que a leitura de qualquer afinador depende do instante em que é feita, outra fonte de diferença entre afinadores.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{g7_decaimento.png}
+\caption{Desvio em relação à parte estável de cada batida ao longo da nota.}
+\label{fig:g7}
+\end{figure}
+
+\subsection{Silêncio, ruído ambiente e zumbido de rede}\label{sec:ruido}
+
+O ruído do quarto ficou quase sempre entre $-50$ e $-30$~dBFS, acima do limiar de $-50$~dBFS em 98,7\% das 1112 janelas medidas (Fig.~\ref{fig:g4}). O limiar de energia, sozinho, não barra o ruído; quem o separa das notas é a clareza: no ruído, ela raramente passa de 0,6, enquanto nas notas fica acima de 0,85. Com clareza mínima de 0,6, 2,0\% das janelas de ruído viraram notas falsas; com 0,85, nenhuma, sem perder nenhum bloco de nota. Esse resultado motivou a mudança da clareza mínima para 0,85. Nos testes sintéticos, o híbrido não gerou notas falsas com ruído branco ou rosa até $-20$~dBFS, enquanto a FFT pura, que não tem medida de confiança, gerou notas falsas em 100\% dos blocos a partir de $-40$~dBFS. O zumbido de rede simulado gerou notas falsas em 100\% dos blocos a partir de $-50$~dBFS sem o filtro IIR e em nenhum com ele (Fig.~\ref{fig:t5}). Nas gravações reais, o filtro teve efeito desprezível, pois o ambiente tinha pouco zumbido. Seu custo (Fig.~\ref{fig:iir}) é uma atenuação de até 1,4~dB nas notas vizinhas de 60, 120 e 180~Hz e um aumento do erro máximo do teste 1 de 0,002 para 0,97~cent, ainda bem abaixo da meta.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{g4_ruido_quarto.png}
+\caption{Ruído real do quarto: nível em relação ao limiar e clareza do ruído comparada à das notas.}
+\label{fig:g4}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{t5_silencio.png}
+\caption{Teste 5: blocos com nota falsa em função do nível de ruído, sem e com o filtro IIR de rede.}
+\label{fig:t5}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{a2_filtro_rede_iir.png}
+\caption{Filtro IIR de rede: polos e zeros, resposta ao impulso, magnitude com as notas vizinhas e fase.}
+\label{fig:iir}
+\end{figure}
+
+\subsection{Latência}
+
+Na sessão ao vivo (Fig.~\ref{fig:latencia}), a ida e volta entre o navegador e o servidor teve mediana de 3,1~ms (percentil 95 de 4,0~ms, máximo de 6,0~ms), da qual 1,9~ms são de processamento (percentil 95 de 2,3~ms); em loopback, sem navegador, os valores foram 3,2 e 1,4~ms. A rede e o processamento, portanto, são desprezíveis. O que domina é a análise: o acúmulo de um bloco de envio (64~ms) e o atraso da janela de 256~ms (metade dela, 128~ms) dão uma latência estimada de cerca de 195~ms.
+
+O tempo medido por batida mostra que o atraso real depende mais da corda do que do sistema. A primeira nota apareceu, em mediana, 71~ms depois do primeiro bloco com o som da batida (de 59 a 380~ms, nas 20 batidas que começaram do silêncio), pois a clareza passa de 0,85 assim que a nota ocupa parte da janela. A leitura estável chegou em 121~ms (mediana) no D3, 190~ms no B3 e 261~ms no E4, valores próximos do orçamento e do tempo medido com tons sintéticos (102~ms em média, teste 8). Nas outras cordas, o afinador espera a própria nota se estabilizar: no E2 (901~ms), 77\% dos blocos do primeiro 0,8~s mostraram E3, o mesmo erro de oitava das gravações; no A2 (1020~ms), a nota começa cerca de 10~cents acima e desce durante o decaimento (Seção~\ref{sec:decaimento}); e no G3 (639~ms), a leitura oscila, com desvio-padrão de 1,7~cent na parte estável, contra 0,2 a 0,6~cent no D3, B3 e E4. O A2 também oscilou (2,7~cents). As duas cordas mais instáveis ao vivo são as mesmas cuja fundamental oscila nas gravações (Seção~\ref{sec:hipotese}). Reduzir a latência exigiria janelas menores, ao custo de precisão (Fig.~\ref{fig:t7}), mas não aceleraria a leitura dessas cordas.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{latencia.png}
+\caption{Latência. Esquerda: orçamento (bloco de envio, meia janela, rede e processamento) e tempo até a leitura estável com tons sintéticos. Centro: ida e volta e processamento nos 1993 blocos da sessão ao vivo. Direita: tempo desde o primeiro bloco com som até a primeira nota exibida e até a leitura estável, por batida.}
+\label{fig:latencia}
+\end{figure*}
+
+\subsection{Limitações}
+
+\begin{itemize}
+\item \emph{Duas notas simultâneas} (Fig.~\ref{fig:duas}), testadas só com sinais sintéticos (soma de dois tons harmônicos): o afinador escolhe uma das notas, ou uma frequência que não é nenhuma delas, sem avisar. Numa quinta justa, o híbrido leu uma oitava abaixo da nota grave em 80\% dos casos, pois o período comum das duas notas é mais longo.
+\item \emph{Mais de meio semitom} (Fig.~\ref{fig:g6}): com o Lá a $-59$~cents, o afinador mede corretamente, mas exibe G\#2 $+41$~cents, pela regra da nota mais próxima. No ataque, a nota mais aguda cruza a fronteira de $-50$~cents e aparece brevemente como A2.
+\item \emph{Erro de oitava no ataque das cordas graves}, causado pela fundamental fraca captada pelo microfone do notebook.
+\item \emph{Uso local}: o servidor atende apenas em \texttt{localhost}, sem HTTPS, que os navegadores exigem para liberar o microfone em outros endereços; por isso não funciona em celulares.
+\item \emph{Validação real} feita com um só instrumento, um só microfone e um só ambiente.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{duas_notas.png}
+\caption{Teste 6 (sinais sintéticos, sem gravação real): resultado de cada método com duas notas simultâneas.}
+\label{fig:duas}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{g6_meio_semitom.png}
+\caption{Lá a cerca de $-60$ cents: o afinador mede o desvio certo, mas exibe a nota vizinha.}
+\label{fig:g6}
+\end{figure}
+
+\subsection{Metas da proposta}
+
+A Tabela~\ref{tab:metas} compara as metas da proposta com os resultados. Quatro foram atendidas e três parcialmente; nas três parciais, o desvio vem da corda Mi grave e tem causa identificada.
+
+\begin{table*}[t]
+\centering
+\caption{Metas da proposta $\times$ resultados medidos}
+\label{tab:metas}
+\begin{tabularx}{\textwidth}{@{}lXl@{}}
+\toprule
+Meta & Resultado & Situação \\
+\midrule
+Erro máximo $\le 5$ cents em tons sintéticos & 0,97 cent (híbrido, 65 a 1047 Hz, 343 casos) & atendida \\
+Erro $\le 5$ cents em gravações reais & mediana de 1,9 cent em relação à FFT de 1 s; 96\% das 95 batidas $\le 5$ cents; máximo de 7,8 cents & parcial \\
+Acerto de nota $\ge 95\%$ em gravações reais & 95,1\% dos blocos; Mi grave: 79,8\% (92\% após 0,8 s) & parcial \\
+Erro de oitava $\le 5\%$ & real: 4,6\% no total, 19,8\% no Mi grave; sintético: 0\% & parcial \\
+Notas falsas no silêncio e ruído $\le 1\%$ & 0\% no ruído real do quarto com clareza 0,85 (2,0\% com 0,6) & atendida \\
+Latência mediana $< 100$ ms & sessão ao vivo: ida e volta de 3,1 ms, incluindo 1,9 ms de processamento; estimada $\approx 195$ ms com bloco e janela; leitura estável em 120 a 260 ms (D3, B3, E4) e até 1 s (E2, A2). Atendida para rede e processamento; a latência percebida passa de 100 ms por causa da janela & atendida \\
+Repetibilidade $\le 2$ cents & desvio-padrão máximo de 1,2 cent entre as batidas reais & atendida \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+%======================================================================
+\section{Mudanças em relação à proposta}\label{sec:escopo}
+%======================================================================
+
+O escopo cadastrado na ficha de proposta foi ajustado durante o desenvolvimento. As mudanças relevantes estão na Tabela~\ref{tab:escopo}.
+
+\begin{table*}[t]
+\centering
+\caption{Mudanças de escopo em relação à ficha de proposta}
+\label{tab:escopo}
+\begin{tabularx}{\textwidth}{@{}p{3.2cm}p{4.2cm}X@{}}
+\toprule
+Item & Proposta $\rightarrow$ implementado & Motivo e evidência \\
+\midrule
+Fontes sonoras & violão, voz, flauta e tons sintéticos $\rightarrow$ violão e tons sintéticos & Prazo e foco na análise, pedido na avaliação da proposta. As cordas do violão cobrem de 82 a 330 Hz com repetição controlada; a faixa aguda até 1047 Hz é coberta pelos tons sintéticos. \\
+Filtro IIR de rede & não previsto $\rightarrow$ passa-altas de 40 Hz + notches em 60, 120 e 180 Hz, com chave na interface & Zumbido simulado: de 100\% para 0\% de notas falsas a partir de $-50$ dBFS. Custo: até 1,4 dB de atenuação perto dos notches, erro máximo sintético de 0,002 para 0,97 cent e 0,8 s a mais de sinal no buffer (sem aumento da latência). Efeito desprezível nas gravações reais. \\
+Clareza mínima & critério de confiança sem valor definido (0,6 na primeira versão do código) $\rightarrow$ 0,85 & Ruído real do quarto: de 2,0\% para 0\% de notas falsas, sem perda de blocos de nota. Padrão do servidor passou a 0,85 (opção \texttt{-{}-clareza}). \\
+Parte estável & não prevista $\rightarrow$ medidas das gravações entre 0,8 e 2,0 s após o ataque & Erro de oitava no ataque do E2 e variação de até 21 cents nos primeiros 0,4 s (Seção~\ref{sec:decaimento}). \\
+Referências & ``frequência de referência conhecida'' $\rightarrow$ FFT de 1 s e afinadores comerciais & Afinadores comerciais têm resolução de 0,1 Hz (até 2 cents no E2) e método desconhecido. \\
+Teste 2 & SNR de 30 a 0 dB $\rightarrow$ até $-10$ dB & Mostrar onde o método degrada. \\
+Teste 3 & gravações de violão, voz e flauta $\rightarrow$ 4 baterias de violão (95 batidas) & Incluir cordas desafinadas de propósito ($\pm20$ e $-60$ cents) para testar a medida do desvio, e não só o reconhecimento da nota. \\
+Teste 5 & silêncio e ruído de sala $\rightarrow$ ruído branco, rosa e zumbido de rede simulados + ruído real do quarto & Cobrir o principal ruído tonal e medir o ambiente real. \\
+Teste 6 & duas notas simultâneas $\rightarrow$ só com sinais sintéticos & A limitação já aparece com sinais sintéticos; não foi gravada com o violão. \\
+Teste 9 & mesma nota tocada 20 vezes $\rightarrow$ 20 repetições sintéticas + 5 batidas por corda em 3 baterias reais & Mais cordas e condições, com o mesmo critério de 2 cents. \\
+Interface & medidor e histórico $\rightarrow$ também espectro do bloco com avisos de fundamental fraca e erro de oitava, e gráficos da sessão a partir do CSV & Mostrar ao usuário a causa dos erros e registrar a latência real. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+%======================================================================
+\section{Conclusão}\label{sec:conclusao}
+%======================================================================
+
+O afinador funciona de ponta a ponta em tempo real e mede o desvio de cordas reais com diferença mediana de 1,9~cent em relação a uma referência de alta resolução, repetibilidade melhor que 1,2~cent e nenhuma nota falsa no ruído ambiente. A combinação de autocorrelação e FFT foi decisiva: a autocorrelação sozinha é limitada pela resolução do atraso (cerca de 4~cents de RMSE a 8~kHz) e a FFT sozinha erra a oitava sempre que um harmônico supera a fundamental. As escolhas de parâmetros --- 8~kHz, janela de Hann com zero-padding, bloco de 256~ms e clareza mínima de 0,85 --- foram sustentadas por testes.
+
+As gravações reais revelaram efeitos que os sinais sintéticos não mostram: a fundamental fraca no ataque das cordas graves, a variação da nota ao longo do decaimento e harmônicos que não são múltiplos exatos. Esses efeitos explicam as metas atendidas apenas parcialmente. O teste da Seção~\ref{sec:hipotese} mostrou que as diferenças de até 4~cents em relação à FFT de 1~s vêm da forma de definir a frequência da nota (só a fundamental ou a média dos harmônicos), e não de erro de estimação; no G3 e no A2, a própria fundamental oscila alguns cents, possivelmente pelo acoplamento com o corpo do violão. Como trabalhos futuros, propõem-se um modo de afinação por corda, em que o usuário escolhe a corda e a ambiguidade de oitava desaparece; a validação com outros instrumentos, microfones e ambientes; e o uso de HTTPS para permitir o acesso por celular.
+
+\bibliographystyle{IEEEtran}
+\bibliography{referencias}
+
+\end{document}

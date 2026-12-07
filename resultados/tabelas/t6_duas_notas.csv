@@ -1,0 +1,16 @@
+intervalo;metodo;nota aguda;nota grave;oitava abaixo;outra frequência
+2ª menor;Autocorrelação;80,0000;20,0000;0,0000;0,0000
+2ª menor;FFT;80,0000;20,0000;0,0000;0,0000
+2ª menor;Híbrido;80,0000;20,0000;0,0000;0,0000
+3ª maior;Autocorrelação;50,0000;20,0000;0,0000;30,0000
+3ª maior;FFT;50,0000;50,0000;0,0000;0,0000
+3ª maior;Híbrido;50,0000;20,0000;0,0000;30,0000
+4ª justa;Autocorrelação;40,0000;0,0000;0,0000;60,0000
+4ª justa;FFT;40,0000;60,0000;0,0000;0,0000
+4ª justa;Híbrido;40,0000;0,0000;0,0000;60,0000
+5ª justa;Autocorrelação;10,0000;10,0000;80,0000;0,0000
+5ª justa;FFT;40,0000;60,0000;0,0000;0,0000
+5ª justa;Híbrido;10,0000;10,0000;80,0000;0,0000
+oitava;Autocorrelação;0,0000;100,0000;0,0000;0,0000
+oitava;FFT;60,0000;40,0000;0,0000;0,0000
+oitava;Híbrido;0,0000;100,0000;0,0000;0,0000

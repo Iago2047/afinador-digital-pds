@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# saídas que os scripts regeneram
+*_analise.csv
+*_analise.png
+
+# LaTeX (o PDF final fica; os auxiliares não)
+artigo/*.aux
+artigo/*.log
+artigo/*.bbl
+artigo/*.blg
+artigo/*.out
+artigo/log.txt
+
+# sistema
+.DS_Store
+Thumbs.db
+desktop.ini

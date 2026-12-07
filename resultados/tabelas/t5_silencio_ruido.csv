@@ -1,0 +1,43 @@
+fonte;filtro_iir;nivel_dbfs;Autocorrelação;FFT;Híbrido
+ruído branco;com;-80;0,0000;0,0000;0,0000
+ruído branco;com;-70;0,0000;0,0000;0,0000
+ruído branco;com;-60;0,0000;0,0000;0,0000
+ruído branco;com;-50;0,0000;0,0000;0,0000
+ruído branco;com;-40;0,0000;100,0000;0,0000
+ruído branco;com;-30;0,0000;100,0000;0,0000
+ruído branco;com;-20;0,0000;100,0000;0,0000
+ruído branco;sem;-80;0,0000;0,0000;0,0000
+ruído branco;sem;-70;0,0000;0,0000;0,0000
+ruído branco;sem;-60;0,0000;0,0000;0,0000
+ruído branco;sem;-50;0,0000;0,0000;0,0000
+ruído branco;sem;-40;0,0000;100,0000;0,0000
+ruído branco;sem;-30;0,0000;100,0000;0,0000
+ruído branco;sem;-20;0,0000;100,0000;0,0000
+ruído rosa (ambiente);com;-80;0,0000;0,0000;0,0000
+ruído rosa (ambiente);com;-70;0,0000;0,0000;0,0000
+ruído rosa (ambiente);com;-60;0,0000;0,0000;0,0000
+ruído rosa (ambiente);com;-50;0,0000;0,0000;0,0000
+ruído rosa (ambiente);com;-40;0,0000;100,0000;0,0000
+ruído rosa (ambiente);com;-30;0,0000;100,0000;0,0000
+ruído rosa (ambiente);com;-20;0,0000;100,0000;0,0000
+ruído rosa (ambiente);sem;-80;0,0000;0,0000;0,0000
+ruído rosa (ambiente);sem;-70;0,0000;0,0000;0,0000
+ruído rosa (ambiente);sem;-60;0,0000;0,0000;0,0000
+ruído rosa (ambiente);sem;-50;0,0000;5,0000;0,0000
+ruído rosa (ambiente);sem;-40;0,0000;100,0000;0,0000
+ruído rosa (ambiente);sem;-30;0,0000;100,0000;0,0000
+ruído rosa (ambiente);sem;-20;0,0000;100,0000;0,0000
+zumbido de rede (60/120/180 Hz);com;-80;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);com;-70;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);com;-60;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);com;-50;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);com;-40;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);com;-30;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);com;-20;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);sem;-80;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);sem;-70;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);sem;-60;0,0000;0,0000;0,0000
+zumbido de rede (60/120/180 Hz);sem;-50;100,0000;100,0000;100,0000
+zumbido de rede (60/120/180 Hz);sem;-40;100,0000;100,0000;100,0000
+zumbido de rede (60/120/180 Hz);sem;-30;100,0000;100,0000;100,0000
+zumbido de rede (60/120/180 Hz);sem;-20;100,0000;100,0000;100,0000

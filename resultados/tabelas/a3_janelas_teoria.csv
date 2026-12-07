@@ -1,0 +1,5 @@
+janela;largura_lobo_3dB_bins;largura_lobo_principal_bins;maior_lobo_lateral_dB
+retangular;0,9062;2,0000;-13,2565
+Hann;1,4688;4,0625;-31,4696
+Hamming;1,3438;4,1562;-42,4455
+Blackman;1,6875;6,0938;-58,1126

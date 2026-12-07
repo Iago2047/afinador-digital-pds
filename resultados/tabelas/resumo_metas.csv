@@ -1,0 +1,4 @@
+meta;resultado (híbrido);atendida
+Erro máximo ≤ 5 cents (tons sintéticos);0.967 cents;True
+Acerto ≥ 95% (SNR 10 dB);99.0 %;True
+Latência de processamento < 100 ms;1.41 ms;True
