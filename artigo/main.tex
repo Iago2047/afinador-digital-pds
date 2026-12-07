@@ -56,7 +56,7 @@ afinador digital, frequência fundamental, autocorrelação, FFT, janelamento, a
 
 Um afinador recebe o som de um instrumento, estima sua frequência fundamental $f_0$, associa essa frequência à nota musical mais próxima e indica quanto a execução está acima ou abaixo da afinação de referência. Apesar de simples na descrição, a tarefa reúne vários problemas clássicos de processamento digital de sinais (PDS): escolha da taxa de amostragem e da janela de análise, resolução espectral, distinção entre a fundamental e seus harmônicos, robustez a ruído e silêncio e latência aceitável para uso interativo \cite{gerhard2003}.
 
-O objetivo deste projeto é construir um afinador funcional de ponta a ponta e, sobretudo, caracterizar quantitativamente seu desempenho: erro de estimação, taxa de acerto de nota, robustez, latência e limitações. A arquitetura escolhida é uma aplicação web com processamento em Python, o que reduz a complexidade de hardware. Por isso, seguindo a regra de equilíbrio de complexidade do projeto, a maior parte do esforço foi concentrada em processamento de sinais e em análise e validação.
+O objetivo deste projeto é construir um afinador funcional de ponta a ponta e, sobretudo, caracterizar quantitativamente seu desempenho: erro de estimação, taxa de acerto de nota, robustez, latência e limitações. A arquitetura escolhida é uma aplicação web com processamento em Python, o que reduz a complexidade de hardware. Por isso, seguindo a regra de equilíbrio de complexidade do projeto, a maior parte do esforço foi concentrada em processamento de sinais e em análise e validação. Os requisitos quantitativos foram fixados na ficha de proposta: erro máximo de 5~cents, acerto de nota de pelo menos 95\% nas gravações reais e latência mediana do pipeline abaixo de 100~ms (Seção~\ref{sec:metas}).
 
 As contribuições são: (i) um estimador híbrido que usa a autocorrelação normalizada para escolher a fundamental e a FFT para refiná-la; (ii) uma bateria de nove testes com sinais sintéticos e quatro baterias de gravações reais de violão; (iii) a identificação, com dados, das causas dos erros remanescentes; e (iv) uma interface que mostra o espectro de cada bloco e avisa quando há risco de erro de oitava.
 
@@ -77,7 +77,7 @@ Dada uma estimativa $\hat f_0$, a nota mais próxima é $\hat m = \operatorname{
 e = 1200 \log_2\!\left(\frac{\hat f_0}{f(\hat m)}\right) \quad \text{[cents]},
 \label{eq:cents}
 \end{equation}
-em que 100~cents correspondem a um semitom. O desvio é sempre medido em relação à nota mais próxima, de modo que $|e| \le 50$~cents. Adotou-se a tolerância de $\pm5$~cents para classificar a nota como afinada.
+em que 100~cents correspondem a um semitom. O desvio é sempre medido em relação à nota mais próxima, de modo que $|e| \le 50$~cents. Adotou-se a tolerância de $\pm5$~cents para classificar a nota como afinada. A escolha é sustentada pelos resultados da Seção~\ref{sec:resultados}: de um lado, o erro do método fica abaixo de 1~cent e a repetibilidade entre batidas é de 1,2~cent, de modo que o afinador não limita a tolerância; de outro, a própria nota de uma corda real varia alguns cents, pois começa mais aguda e desce durante o decaimento, e no G3 a leitura oscila 3,9~cents por causa de um batimento (Seção~\ref{sec:hipotese}). Uma tolerância mais estreita faria a indicação alternar entre ``afinado e ``desafinado durante uma mesma nota.
 
 \subsection{Amostragem, aliasing e decimação}
 
@@ -135,6 +135,15 @@ O método proposto combina os pontos fortes das duas técnicas:
 \hat f_0 = \frac{\sum_h A_h\, f_h / h}{\sum_h A_h}.
 \end{equation}
 \end{enumerate}
+
+\subsection{Batimento e sinal analítico}
+
+Quando uma componente do som é, na verdade, a soma de duas senoides de amplitudes $a_1$ e $a_2$ e frequências próximas $f_a$ e $f_b = f_a + \Delta f$, o resultado se comporta como uma única senoide cuja amplitude e frequência variam no tempo \cite{fletcher1998}. Escrevendo a soma na forma complexa, $a_1 e^{j2\pi f_a t} + a_2 e^{j2\pi f_b t} = e^{j2\pi f_a t}\,(a_1 + a_2 e^{j2\pi\Delta f t})$, o envelope e a frequência instantânea são
+\begin{gather}
+A(t) = \sqrt{a_1^2 + a_2^2 + 2a_1a_2\cos(2\pi\Delta f\, t)}, \\
+f_i(t) = f_a + \Delta f\,\frac{a_2^2 + a_1a_2\cos(2\pi\Delta f\, t)}{A^2(t)}.
+\end{gather}
+O envelope oscila com período $1/\Delta f$ (batimento), e a frequência instantânea se afasta mais da média justamente nos vales do envelope, tanto mais quanto mais próximas forem $a_1$ e $a_2$. Para medir $A$ e $f_i$ num sinal real $x[n]$, usa-se o sinal analítico $z[n] = x[n] + j\,\mathcal{H}\{x\}[n]$, em que $\mathcal{H}$ é a transformada de Hilbert, calculada pela FFT anulando as frequências negativas \cite{oppenheim2010}. O envelope é $|z[n]|$ e a frequência instantânea é a derivada da fase, $f_i[n] = \tfrac{f_s}{2\pi}\,\Delta\arg z[n]$, com a fase desdobrada (\emph{unwrapped}). Para isolar um harmônico, $x[n]$ passa antes por um filtro passa-faixa estreito em torno dele.
 
 \subsection{Filtro IIR de rede}
 
@@ -470,7 +479,7 @@ Com as gravações normalizadas, o ruído do quarto ficou quase sempre entre $-5
 
 Na sessão ao vivo (Fig.~\ref{fig:latencia}), a ida e volta entre o navegador e o servidor teve mediana de 3,1~ms (percentil 95 de 4,0~ms, máximo de 6,0~ms), da qual 1,9~ms são de processamento (percentil 95 de 2,3~ms); em loopback, sem navegador, os valores foram 3,2 e 1,4~ms. A rede e o processamento, portanto, são desprezíveis. O que domina é a análise: o acúmulo de um bloco de envio (64~ms) e o atraso da janela de 256~ms (metade dela, 128~ms) dão uma latência estimada de cerca de 195~ms.
 
-O tempo medido por batida mostra que o atraso real depende mais da corda do que do sistema. A primeira nota apareceu, em mediana, 71~ms depois do primeiro bloco com o som da batida (de 59 a 380~ms, nas 20 batidas que começaram do silêncio), pois a clareza passa de 0,85 assim que a nota ocupa parte da janela. A leitura estável chegou em 121~ms (mediana) no D3, 190~ms no B3 e 261~ms no E4, valores próximos do orçamento e do tempo medido com tons sintéticos (102~ms em média, teste 8). Nas outras cordas, o afinador espera a própria nota se estabilizar: no E2 (901~ms), 77\% dos blocos do primeiro 0,8~s mostraram E3, o mesmo erro de oitava das gravações; no A2 (1020~ms), a nota começa cerca de 10~cents acima e desce durante o decaimento (Seção~\ref{sec:decaimento}); e no G3 (639~ms), a leitura oscila, com desvio-padrão de 1,7~cent na parte estável, contra 0,2 a 0,6~cent no D3, B3 e E4. O A2 também oscilou (2,7~cents). As duas cordas mais instáveis ao vivo são as mesmas cuja fundamental oscila nas gravações (Seção~\ref{sec:hipotese}). Reduzir a latência exigiria janelas menores, ao custo de precisão (Fig.~\ref{fig:t7}), mas não aceleraria a leitura dessas cordas.
+O tempo medido por batida mostra que o atraso real depende mais da corda do que do sistema. A primeira nota apareceu, em mediana, 71~ms depois do primeiro bloco com o som da batida (de 59 a 380~ms, nas 20 batidas que começaram do silêncio), pois a clareza passa de 0,85 assim que a nota ocupa parte da janela. A leitura estável chegou em 121~ms (mediana) no D3, 190~ms no B3 e 261~ms no E4, valores próximos do orçamento e do tempo medido com tons sintéticos (102~ms em média, teste 8). Nas outras cordas, o afinador espera a própria nota se estabilizar: no E2 (901~ms), 77\% dos blocos do primeiro 0,8~s mostraram E3, o mesmo erro de oitava das gravações; no A2 (1020~ms), a nota começa cerca de 10~cents acima e desce durante o decaimento (Seção~\ref{sec:decaimento}); e no G3 (639~ms), a leitura oscila, com desvio-padrão de 1,7~cent na parte estável, contra 0,2 a 0,6~cent no D3, B3 e E4. O A2 também oscilou (2,7~cents). As duas cordas mais instáveis ao vivo são as mesmas cuja fundamental oscila nas gravações (Seção~\ref{sec:hipotese}). Para afinar, o músico toca a corda, observa a leitura e gira a tarraxa; a leitura útil é a da parte estável, que a própria corda só atinge 0,7 a 1~s depois da batida no E2 e no A2 (Seção~\ref{sec:aquisicao}). Um atraso de cerca de 0,2~s é, portanto, menor que o tempo de estabilização da nota e não limita o uso, e por isso foi considerado aceitável, embora acima dos 100~ms da meta. Reduzi-lo exigiria janelas menores, com perda de precisão (Fig.~\ref{fig:t7}): com $N = 512$ (64~ms), o RMSE sobe de 0,088 para 0,74~cent, e o bloco passa a conter só cinco períodos do E2. Além disso, uma janela menor não aceleraria a leitura dessas cordas.
 
 \begin{figure*}[t]
 \centering
@@ -504,7 +513,7 @@ O tempo medido por batida mostra que o atraso real depende mais da corda do que 
 \label{fig:g6}
 \end{figure}
 
-\subsection{Metas da proposta}
+\subsection{Metas da proposta}\label{sec:metas}
 
 A Tabela~\ref{tab:metas} compara as metas com os resultados. A ficha de proposta definiu três metas: erro máximo de 5~cents, acerto de nota de pelo menos 95\% nas gravações reais e latência mediana do pipeline abaixo de 100~ms. A equipe acrescentou outras três, para os testes de erro de oitava, ruído e repetibilidade. A meta de acerto foi atendida no total, mas não no Mi grave, por causa do erro de oitava no ataque. O erro máximo ficou abaixo de 5~cents nos tons sintéticos, mas não em todas as gravações reais: as quatro batidas acima de 5~cents são três do G3 (até 7,8~cents) e uma do B3, e a diferença no G3 vem da oscilação da própria fundamental (Seção~\ref{sec:hipotese}). A latência do pipeline (rede e processamento) atende à meta com folga, mas a latência percebida, dominada pela janela de análise, passa de 100~ms.
 
