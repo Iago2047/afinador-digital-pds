@@ -10,6 +10,8 @@ Testes (todos com as gravações já feitas, sem gravar de novo):
   H4  forma: o desvio dos harmônicos cresce com h (rigidez, f_n = n f0 sqrt(1+B n^2))
       ou é um deslocamento só da fundamental (acoplamento corda-corpo)?
   H5  estabilidade: o padrão se repete entre batidas, entre baterias (afinações diferentes) e ao longo da nota?
+  H6  batimento: a fundamental do G3 se comporta como a soma de duas componentes próximas? Nesse caso, o envelope
+      oscila e os desvios de frequência instantânea coincidem com os vales do envelope.
 
 Uso: python analise_hipotese.py   (gera resultados/tabelas/h*.csv e resultados/figuras/h_hipotese.png)
 """
@@ -54,6 +56,82 @@ def trajetoria(x, fs, t0, f1, t_fim, passo=0.25):
     return out
 
 
+def batimento(arqs):
+    """H6: envelope e frequência instantânea de cada harmônico (h = 1, 2, 3) entre 0,4 e 2,5 s após o ataque.
+
+    Para cada harmônico: banda estreita em torno de h*f1, sinal analítico (Hilbert), envelope em dB sem a tendência
+    do decaimento, frequência instantânea suavizada em 50 ms e correlação entre o desvio de frequência e a queda do
+    envelope. Duas componentes de frequências próximas produzem batimento: o envelope oscila na diferença das
+    frequências e a frequência instantânea salta nos vales do envelope (correlação positiva).
+    """
+    from scipy.signal import butter, sosfiltfilt, hilbert
+    linhas, exemplos = [], {}
+    for caminho, corda, bat in arqs:
+        if bat == "04":
+            continue
+        fs, x = ler_audio(caminho)
+        t_at = ag.ataques(x, fs)
+        for k, t0 in enumerate(t_at):
+            t1 = t_at[k + 1] if k + 1 < len(t_at) else len(x) / fs
+            if t1 - t0 < 2.6:
+                continue
+            f1 = _f1_nominal(x, fs, t0, corda)
+            seg = x[int((t0 + 0.4) * fs):int((t0 + 2.5) * fs)]
+            for h in (1, 2, 3):
+                bw = min(0.25 * f1, 12.0)
+                sos = butter(2, [h * f1 - bw, h * f1 + bw], "band", fs=fs, output="sos")
+                z = hilbert(sosfiltfilt(sos, seg))
+                env = 20 * np.log10(np.abs(z) + 1e-12)
+                tt = np.arange(len(env)) / fs
+                m = (tt > 0.1) & (tt < tt[-1] - 0.1)
+                resid = env[m] - np.polyval(np.polyfit(tt[m], env[m], 2), tt[m])
+                fi = np.gradient(np.unwrap(np.angle(z))) * fs / (2 * np.pi) / h
+                L = int(0.05 * fs)
+                dc = 1200 * np.log2(np.convolve(fi, np.ones(L) / L, "same")[m] / f1)
+                r = np.corrcoef(np.abs(dc - np.median(dc)), -resid)[0, 1]
+                R = resid[::48]
+                F = np.abs(np.fft.rfft((R - R.mean()) * np.hanning(len(R)), 8192))
+                ff = np.fft.rfftfreq(8192, 48 / fs)
+                mm = (ff > 0.3) & (ff < 8)
+                linhas.append({"arquivo": caminho.name, "corda": corda, "batida": k + 1, "h": h,
+                               "ondulacao_envelope_db": resid.std(), "dp_freq_inst_cents": np.std(dc),
+                               "correlacao_freq_vale": r, "freq_modulacao_hz": ff[mm][np.argmax(F[mm])]})
+                if h == 1 and corda in ("G3", "D3") and bat == "01" and k == 1:
+                    exemplos[corda] = (tt[m] + 0.4, resid, dc - np.median(dc))
+    return pd.DataFrame(linhas), exemplos
+
+
+def fig_batimento(bt, exemplos):
+    """Figura H6: um exemplo de G3 e de D3 e o resumo por corda e harmônico."""
+    fig, axs = plt.subplots(1, 2, figsize=(10.5, 3.6), gridspec_kw={"width_ratios": [1.3, 1]})
+    ax = axs[0]
+    for c, cor in [("G3", ag.COR["G3"]), ("D3", "#7f7f7f")]:
+        if c not in exemplos:
+            continue
+        t, env, dc = exemplos[c]
+        ax.plot(t, env, color=cor, lw=1.2, label=f"{c}: envelope (dB)")
+        ax.plot(t, dc, color=cor, lw=0.9, ls=":", label=f"{c}: frequência instantânea (cents)")
+    ax.axhline(0, color="k", lw=0.6)
+    ax.set_xlabel("Tempo após a batida (s)")
+    ax.set_ylabel("Desvio (dB ou cents)")
+    ax.set_title("Fundamental: G3 bate, D3 não (uma batida)")
+    ax.legend(fontsize=7, loc="lower left")
+    ax = axs[1]
+    res = bt.groupby(["corda", "h"]).agg(ond=("ondulacao_envelope_db", "median"), r=("correlacao_freq_vale", "median")).reset_index()
+    x0 = np.arange(len(ag.ORDEM))
+    for j, h in enumerate((1, 2, 3)):
+        g = res[res.h == h].set_index("corda").reindex(ag.ORDEM)
+        ax.bar(x0 + (j - 1) * 0.27, g.ond, 0.27, label=f"{h}º harmônico", color=["#2b8cbe", "#a6bddb", "#ece7f2"][j], edgecolor="#555")
+    ax.set_xticks(x0)
+    ax.set_xticklabels(ag.ORDEM)
+    ax.set_ylabel("Ondulação do envelope (dB)")
+    ax.set_title("Batimento por corda e harmônico (mediana)")
+    ax.legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(ag.FIG / "h_batimento.png")
+    plt.close(fig)
+
+
 def rodar_variante(arqs, nome, harmonicos=5, filtro=True):
     """Roda o afinador nas gravações com uma variante e devolve a diferença afinador − FFT 1 s por batida."""
     original = pds.refinar_harmonicos
@@ -69,6 +147,13 @@ def rodar_variante(arqs, nome, harmonicos=5, filtro=True):
 
 def main():
     arqs = ag.ler_gravacoes(ag.Path(__file__).parent / "gravacoes")
+
+    # H6: batimento
+    bt, exemplos = batimento(arqs)
+    ag.salvar(bt, "h6_batimento")
+    res6 = bt.groupby(["corda", "h"])[["ondulacao_envelope_db", "dp_freq_inst_cents", "correlacao_freq_vale", "freq_modulacao_hz"]].median()
+    ag.salvar(res6.reset_index(), "h6_batimento_resumo")
+    fig_batimento(bt, exemplos)
 
     # H2 e H3: variantes do afinador
     var = rodar_variante(arqs, "hibrido")

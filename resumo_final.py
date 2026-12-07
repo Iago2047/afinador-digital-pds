@@ -69,27 +69,30 @@ def metas():
     def status(ok, parcial=False):
         return "atendida" if ok else "parcial" if parcial else "não atendida"
 
+    # metas escritas na ficha de proposta: erro máximo <= 5 cents, acerto >= 95% nas gravações reais e
+    # latência mediana do pipeline < 100 ms; as outras três foram acrescentadas pela equipe
+    pior = bat.loc[dif.idxmax(), "corda"]
     linhas = [
-        ("Erro máximo ≤ 5 ¢ em tons sintéticos (teste 1)", f"{fmt(h1.erro_max, 2)} ¢ (híbrido, 65–1047 Hz)", status(h1.erro_max <= 5)),
-        ("Erro ≤ 5 ¢ em gravações reais (afinador × FFT de 1 s)",
-         f"mediana {fmt(dif.median())} ¢; {fmt(100 * (dif <= 5).mean(), 0)}% das {len(dif)} batidas ≤ 5 ¢; máx. {fmt(dif.max())} ¢",
+        ("ficha", "Erro máximo ≤ 5 ¢ — tons sintéticos (teste 1)", f"{fmt(h1.erro_max, 2)} ¢ (híbrido, 65–1047 Hz)", status(h1.erro_max <= 5)),
+        ("ficha", "Erro máximo ≤ 5 ¢ — gravações reais (afinador × FFT de 1 s)",
+         f"mediana {fmt(dif.median())} ¢; {fmt(100 * (dif <= 5).mean(), 0)}% das {len(dif)} batidas ≤ 5 ¢; máx. {fmt(dif.max())} ¢ ({pior})",
          status(dif.max() <= 5, (dif <= 5).mean() >= 0.9)),
-        ("Acerto de nota ≥ 95% em gravações reais (teste 3)",
+        ("ficha", "Acerto de nota ≥ 95% nas gravações reais (teste 3)",
          f"{fmt(todas['nota certa'])}% dos blocos; Mi grave {fmt(e2['nota certa'])}%",
-         status(todas["nota certa"] >= 95 and e2["nota certa"] >= 95, todas["nota certa"] >= 95)),
-        ("Erro de oitava ≤ 5% (teste 4)",
-         f"real {fmt(todas['erro de oitava'])}% (Mi grave {fmt(e2['erro de oitava'])}%); sintético ≤ {fmt(oit_sint)}%",
-         status(e2["erro de oitava"] <= 5, todas["erro de oitava"] <= 5)),
-        ("Notas falsas no silêncio e ruído ≤ 1% (teste 5)",
-         f"ruído real do quarto: {fmt(fp.get(0.85, np.nan))}% com clareza 0,85 ({fmt(fp.get(0.6, np.nan))}% com 0,6)",
-         status(fp.get(0.85, 100) <= 1)),
-        ("Latência mediana < 100 ms (teste 8)",
+         "atendida" if e2["nota certa"] >= 95 else "atendida no total" if todas["nota certa"] >= 95 else "parcial"),
+        ("ficha", "Latência mediana do pipeline < 100 ms (teste 8)",
          f"ida e volta {fmt(rede)} ms (inclui {fmt(proc)} ms de processamento); percebida ≈ {fmt(rede + HOP_MS + MEIA_JANELA_MS, 0)} ms com bloco e janela",
          status(rede < 100, True)),
-        ("Repetibilidade ≤ 2 ¢ entre batidas (teste 9)", f"desvio-padrão máximo {fmt(rep.desvio_padrao.max(), 2)} ¢ (gravações reais)",
+        ("equipe", "Erro de oitava ≤ 5% (teste 4)",
+         f"real {fmt(todas['erro de oitava'])}% (Mi grave {fmt(e2['erro de oitava'])}%); sintético ≤ {fmt(oit_sint)}%",
+         status(e2["erro de oitava"] <= 5, todas["erro de oitava"] <= 5)),
+        ("equipe", "Notas falsas no silêncio e ruído ≤ 1% (teste 5)",
+         f"ruído real do quarto: {fmt(fp.get(0.85, np.nan))}% com clareza 0,85 ({fmt(fp.get(0.6, np.nan))}% com 0,6)",
+         status(fp.get(0.85, 100) <= 1)),
+        ("equipe", "Repetibilidade ≤ 2 ¢ entre batidas (teste 9)", f"desvio-padrão máximo {fmt(rep.desvio_padrao.max(), 2)} ¢ (gravações reais)",
          status(rep.desvio_padrao.max() <= 2)),
     ]
-    df = pd.DataFrame(linhas, columns=["meta da ficha", "resultado", "situação"])
+    df = pd.DataFrame(linhas, columns=["origem", "meta", "resultado", "situação"])
     df.to_csv(TAB / "metas_x_resultados.csv", index=False, sep=";")
     print("\n[metas_x_resultados]\n" + df.to_string(index=False))
     print(f"\nlatência: {origem}")
@@ -97,7 +100,7 @@ def metas():
     fig, ax = plt.subplots(figsize=(12.5, 0.36 * len(df) + 0.5))
     ax.axis("off")
     tab = ax.table(cellText=df.values, colLabels=df.columns, loc="upper center", cellLoc="left", colLoc="left",
-                   colWidths=[0.36, 0.52, 0.12])
+                   colWidths=[0.07, 0.33, 0.47, 0.13])
     tab.auto_set_font_size(False)
     tab.set_fontsize(9.5)
     tab.scale(1, 1.75)
@@ -106,9 +109,9 @@ def metas():
         if i == 0:
             c.set_text_props(weight="bold")
             c.set_facecolor("#eeeeee")
-        elif j == 2:
-            c.set_facecolor(COR_STATUS[df.iloc[i - 1, 2]])
-    ax.set_title("Metas da ficha × resultados medidos", fontsize=12, pad=4)
+        elif j == 3:
+            c.set_facecolor(COR_STATUS.get(df.iloc[i - 1, 3], "#fff3cd"))
+    ax.set_title("Metas × resultados medidos (origem: ficha de proposta ou equipe)", fontsize=12, pad=4)
     fig.tight_layout()
     fig.savefig(FIG / "metas_x_resultados.png", bbox_inches="tight")
     plt.close(fig)

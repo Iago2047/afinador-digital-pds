@@ -22,9 +22,10 @@ gravações reais de violão e uma sessão ao vivo.
 | Repetibilidade entre batidas | desvio-padrão máximo de 1,2 cent |
 | Latência (sessão ao vivo no navegador) | ida e volta de 3,1 ms, incluindo 1,9 ms de processamento; estimada em cerca de 195 ms com bloco e janela; leitura estável em 120 a 260 ms no D3, B3 e E4 |
 | Diferença entre o afinador e a FFT de 1 s | vem da ponderação dos harmônicos; usando só a fundamental, a diferença mediana cai para 0,36 cent |
+| Testes complementares (violão) | batidas fortes começam até 29 cents acima; a fundamental fraca no ataque aparece também no celular (vem do violão); o corpo ressoa em 109–126 e 170 Hz; com duas cordas juntas, o afinador exibe "Sem nota definida" em 84–100% dos blocos (4ª e 3ª maior) |
 
-A principal limitação é o erro de oitava no ataque do Mi grave: o microfone do notebook capta a fundamental de 82 Hz
-cerca de 17 dB abaixo do 2º harmônico.
+A principal limitação é o erro de oitava no ataque do Mi grave: no ataque, a fundamental de 82 Hz chega cerca de 17 dB
+abaixo do 2º harmônico (3 dB na parte estável).
 
 ## Como funciona
 
@@ -111,6 +112,7 @@ python avaliacao.py           # testes 1 a 9 com sinais sintéticos e gravaçõe
 python analise_pds.py         # filtros, janelas e modelo de erro (a análise 4 usa o teste 1)
 python analise_gravacoes.py   # gravações reais do violão
 python analise_hipotese.py    # origem da diferença entre o afinador e a FFT de 1 s
+python analise_complementares.py  # força da batida, distância, celular, corpo do violão e duas notas
 python analise_sessao.py      # sessão ao vivo (CSV da interface)
 python resumo_final.py        # metas × resultados, latência e duas notas
 ```
@@ -145,7 +147,7 @@ python resumo_final.py        # metas × resultados, latência e duas notas
 ### Gravações reais (`analise_gravacoes.py`)
 
 As cordas soltas foram gravadas com o microfone embutido de um notebook (Intel Smart Sound), no Audacity 4.0, a 48 kHz,
-mono, exportadas em WAV PCM de 16 bits, a cerca de 50 cm do violão, com os aprimoramentos de áudio do Windows desativados.
+mono, exportadas em WAV PCM de 16 bits, a cerca de 75 cm do violão (do microfone, na borda superior da tela, até a boca do violão), com os aprimoramentos de áudio do Windows desativados.
 Cada arquivo `gravacoes/violao_NOTA_BB.wav` (BB = bateria) tem cinco batidas.
 
 | Bateria | Conteúdo |
@@ -180,6 +182,27 @@ Por que o afinador difere da FFT de 1 s em −2,6 a +4,2 cents conforme a corda?
 | `h1_*.csv` | diferença por batida e por variante do afinador |
 | `h4_*.csv` | desvio de cada harmônico e ajuste dos modelos (rigidez × deslocamento da fundamental) |
 | `h5_*.csv` | estabilidade da fundamental e dos harmônicos por bateria, por trecho da nota e em janelas curtas |
+| `h_batimento.png`, `h6_*.csv` | batimento: envelope e frequência instantânea de cada harmônico (transformada de Hilbert); a fundamental do G3 é a soma de duas componentes a ~1 Hz |
+
+### Testes complementares (`analise_complementares.py`)
+
+Gravações em `gravacoes/complementares/`, nas mesmas condições (75 cm), sem normalizar o áudio:
+
+| Arquivos | Teste |
+|---|---|
+| `violao_E2_fraca`, `violao_E2_75cm`, `violao_E2_forte`, `violao_A2_fraca`, `violao_A2_forte` | força da batida (fraca, média, forte) |
+| `violao_E2_124cm` | distância (o microfone é fixo na tela, então só foi possível afastar) |
+| `celular_E2_75cm` | outro microfone: celular, Gravador de Voz Fácil, microfone principal não processado, WAV 48 kHz, sem filtros |
+| `corpo_cavalete` | batidas leves no cavalete com as cordas abafadas (ressonâncias do corpo) |
+| `duas_E2A2`, `duas_G3B3`, `duas_E2E4` | duas cordas soltas ao mesmo tempo |
+
+| Figura / tabela | Conteúdo |
+|---|---|
+| `x_complementares.png` | fundamental × 2º harmônico, erro de oitava e subida inicial por condição; espectro do corpo; duas notas |
+| `x1_*.csv` | métricas por batida e por condição |
+| `x2_ressonancias_corpo.csv` | picos de ressonância do corpo e quanto decaem em 1 s |
+| `x3_duas_notas_reais.csv` | o que o afinador exibe com duas cordas juntas, no ataque e na parte estável |
+| `x4_evolucao_fundamental.csv` | fundamental − 2º harmônico a cada 0,1 s após o ataque e instante da leitura estável, por força da batida |
 
 ### Resumo final (`resumo_final.py`)
 
@@ -187,7 +210,7 @@ Use depois dos scripts acima; usa a sessão ao vivo mais recente de `resultados/
 
 | Figura / tabela | Conteúdo |
 |---|---|
-| `metas_x_resultados.png`, `metas_x_resultados.csv` | cada meta da ficha com o resultado medido e a situação |
+| `metas_x_resultados.png`, `metas_x_resultados.csv` | metas da ficha e metas complementares da equipe, com o resultado medido e a situação |
 | `latencia.png` | orçamento de latência, ida e volta e processamento na sessão ao vivo e tempo até a leitura por corda |
 | `duas_notas.png` | o que cada método mostra com duas notas simultâneas (teste 6) |
 
@@ -200,7 +223,7 @@ offline.py, sinais.py       análise de arquivos e geração de sinais de teste
 avaliacao.py, analise_*.py  testes e análises
 resumo_final.py             metas × resultados, latência e duas notas
 cliente_teste.py            cliente WebSocket usado no teste de latência
-gravacoes/                  19 gravações de violão (WAV) e referencia.csv
+gravacoes/                  19 gravações de violão (WAV), referencia.csv e complementares/ (11 gravações)
 resultados/                 figuras, tabelas e sessões ao vivo
 artigo/                     artigo em LaTeX (main.tex, referencias.bib, figuras/) e PDF
 MUDANCAS_DE_ESCOPO.md       o que mudou em relação à proposta e por quê
@@ -217,14 +240,18 @@ MUDANCAS_DE_ESCOPO.md       o que mudou em relação à proposta e por quê
 | `analise_pds.py` | análises dos filtros, janelas e modelo de erro |
 | `analise_gravacoes.py` | análise das gravações reais do violão |
 | `analise_hipotese.py` | origem da diferença entre o afinador e a FFT de 1 s |
+| `analise_complementares.py` | força da batida, distância, celular, ressonâncias do corpo e duas notas reais |
 | `analise_sessao.py` | gráficos e tempos por batida de uma sessão ao vivo |
-| `resumo_final.py` | metas da ficha × resultados, latência e duas notas |
+| `resumo_final.py` | metas × resultados, latência e duas notas |
 | `cliente_teste.py` | cliente WebSocket usado no teste de latência |
 
 ## Limitações conhecidas
 
-- Erro de oitava no ataque das cordas graves com microfone de notebook (E2).
-- Com duas notas simultâneas, o afinador escolhe uma delas ou erra sem avisar (testado só com sinais sintéticos).
+- Erro de oitava no ataque das cordas graves (E2), onde a fundamental chega fraca.
+- Com duas notas simultâneas, o estimador sozinho escolhe uma delas ou erra (teste sintético); no sistema completo, a clareza
+  mínima faz o afinador exibir "Sem nota definida" na maioria dos blocos (4ª e 3ª maior no violão).
 - Uma corda desafinada mais de meio semitom aparece como a nota vizinha.
 - O servidor atende só em `localhost`, porque os navegadores exigem HTTPS para liberar o microfone em outros endereços.
-- Validação feita com um único violão, um microfone e um ambiente.
+- Validação feita com um único violão e um ambiente; o celular só foi usado nos testes complementares, e distâncias
+  menores que 75 cm não foram testadas.
+- O limiar fixo de −50 dBFS depende do ganho de entrada: com o celular, 33% dos blocos da parte estável ficaram abaixo dele.
