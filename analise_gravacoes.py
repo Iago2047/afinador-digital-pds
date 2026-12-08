@@ -266,16 +266,25 @@ def fig_acerto_ataque(blocos):
     tipos = pd.concat([tipos, pd.DataFrame([{"corda": "todas", **total.to_dict()}])], ignore_index=True)
     salvar(tipos, "g3_tipos_de_erro")
     fig, ax = plt.subplots(figsize=(8, 3.8))
+    # cordas sempre em 100% ficariam escondidas sob as outras linhas no topo: são desenhadas mais grossas,
+    # por baixo, e a legenda diz que ficaram em 100%
+    largura = 9
     for c in ORDEM:
         g = tab[tab.corda == c]
-        ax.plot(g.faixa, g.acerto, "o-", ms=3, color=COR[c], label=c)
+        sempre = bool((g.acerto >= 99.95).all())
+        if sempre:  # faixas encaixadas: a primeira mais larga, as seguintes mais finas por cima
+            ax.plot(g.faixa, g.acerto, "-", color=COR[c], lw=largura, alpha=0.6, zorder=1, solid_capstyle="butt",
+                    label=f"{c} (100% sempre)")
+            largura -= 4.5
+        else:
+            ax.plot(g.faixa, g.acerto, "o-", ms=3, color=COR[c], lw=1.5, zorder=3, label=c)
     ax.axvline(0.8, color="k", ls="--", lw=1)
     ax.text(0.83, 15, "0,8 s", fontsize=8)
     ax.set_ylim(0, 103)
     ax.set_xlabel("Tempo após o ataque (s)")
     ax.set_ylabel("Blocos com a nota certa (%)")
     ax.set_title("Gravações reais — os erros de oitava se concentram no ataque das cordas graves")
-    ax.legend(fontsize=8, ncol=6, loc="lower right")
+    ax.legend(fontsize=8, ncol=3, loc="lower right")
     fig.tight_layout()
     fig.savefig(FIG / "g3_acerto_ataque.png")
     plt.close(fig)
