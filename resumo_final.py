@@ -84,7 +84,7 @@ def metas():
          f"ida e volta {fmt(rede)} ms (inclui {fmt(proc)} ms de processamento); percebida ≈ {fmt(rede + HOP_MS + MEIA_JANELA_MS, 0)} ms com bloco e janela",
          status(rede < 100, True)),
         ("equipe", "Erro de oitava ≤ 5% (teste 4)",
-         f"real {fmt(todas['erro de oitava'])}% (Mi grave {fmt(e2['erro de oitava'])}%); sintético ≤ {fmt(oit_sint)}%",
+         f"real {fmt(todas['erro de oitava'])}% (Mi grave {fmt(e2['erro de oitava'])}%); sintético {'0%' if oit_sint == 0 else '≤ ' + fmt(oit_sint) + '%'}",
          status(e2["erro de oitava"] <= 5, todas["erro de oitava"] <= 5)),
         ("equipe", "Notas falsas no silêncio e ruído ≤ 1% (teste 5)",
          f"ruído real do quarto: {fmt(fp.get(0.85, np.nan))}% com clareza 0,85 ({fmt(fp.get(0.6, np.nan))}% com 0,6)",
@@ -97,14 +97,21 @@ def metas():
     print("\n[metas_x_resultados]\n" + df.to_string(index=False))
     print(f"\nlatência: {origem}")
 
-    fig, ax = plt.subplots(figsize=(12.5, 0.36 * len(df) + 0.5))
+    # na figura, os textos longos quebram em linhas e cada linha da tabela cresce conforme o necessário
+    import textwrap
+    larguras = [8, 40, 62, 18]  # caracteres por linha em cada coluna
+    texto = [["\n".join(textwrap.wrap(str(v), larguras[j])) for j, v in enumerate(linha)] for linha in df.values]
+    linhas_por_linha = [max(t.count("\n") + 1 for t in linha) for linha in texto]
+    altura_linha = 0.24
+    fig, ax = plt.subplots(figsize=(12.5, altura_linha * (sum(linhas_por_linha) + 1) + 1.2))
     ax.axis("off")
-    tab = ax.table(cellText=df.values, colLabels=df.columns, loc="upper center", cellLoc="left", colLoc="left",
-                   colWidths=[0.07, 0.33, 0.47, 0.13])
+    tab = ax.table(cellText=texto, colLabels=df.columns, loc="upper center", cellLoc="left", colLoc="left",
+                   colWidths=[0.07, 0.30, 0.47, 0.16])
     tab.auto_set_font_size(False)
     tab.set_fontsize(9.5)
-    tab.scale(1, 1.75)
+    base = 1 / (sum(linhas_por_linha) + 1.6)
     for (i, j), c in tab.get_celld().items():
+        c.set_height(base * (1.3 if i == 0 else linhas_por_linha[i - 1] + 0.3))
         c.set_edgecolor("#cccccc")
         if i == 0:
             c.set_text_props(weight="bold")

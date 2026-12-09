@@ -3,6 +3,6 @@ ficha;Erro máximo ≤ 5 ¢ — tons sintéticos (teste 1);0,97 ¢ (híbrido, 65
 ficha;Erro máximo ≤ 5 ¢ — gravações reais (afinador × FFT de 1 s);"mediana 1,9 ¢; 96% das 95 batidas ≤ 5 ¢; máx. 7,8 ¢ (G3)";parcial
 ficha;Acerto de nota ≥ 95% nas gravações reais (teste 3);"95,1% dos blocos; Mi grave 79,8%";atendida no total
 ficha;Latência mediana do pipeline < 100 ms (teste 8);"ida e volta 3,1 ms (inclui 1,9 ms de processamento); percebida ≈ 195 ms com bloco e janela";atendida
-equipe;Erro de oitava ≤ 5% (teste 4);"real 4,6% (Mi grave 19,8%); sintético ≤ 0,0%";parcial
+equipe;Erro de oitava ≤ 5% (teste 4);"real 4,6% (Mi grave 19,8%); sintético 0%";parcial
 equipe;Notas falsas no silêncio e ruído ≤ 1% (teste 5);ruído real do quarto: 0,0% com clareza 0,85 (2,0% com 0,6);atendida
 equipe;Repetibilidade ≤ 2 ¢ entre batidas (teste 9);desvio-padrão máximo 1,20 ¢ (gravações reais);atendida
